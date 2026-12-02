@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>cool</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+:root{--bg-servers:#1e1f22;--bg-sidebar:#2b2d31;--bg-main:#313338;--bg-input:#383a40;--bg-user:#232428;--bg-hover:#35373c;--bg-active:#3f4147;--border-col:#1e1f22;--text-main:#f2f3f5;--text-muted:#949ba4}
+.light-theme{--bg-servers:#e3e5e8;--bg-sidebar:#f2f3f5;--bg-main:#fff;--bg-input:#ebedef;--bg-user:#ebedef;--bg-hover:#e3e5e8;--bg-active:#d4d7dc;--border-col:#e3e5e8;--text-main:#060607;--text-muted:#4e5058}
+body{font-family:'gg sans','Segoe UI',system-ui,sans-serif;background:var(--bg-main);color:var(--text-main)}
+.srv{position:relative;width:48px;height:48px;border-radius:24px;background:var(--bg-main);display:flex;align-items:center;justify-content:center;font-weight:700;cursor:pointer;transition:all .2s;user-select:none}
+.srv:hover,.srv.active{border-radius:16px;background:#5865f2;color:#fff}
+.srv:active{transform:scale(.95)}
+.srv::before{content:'';position:absolute;left:-12px;width:4px;height:8px;border-radius:0 4px 4px 0;background:var(--text-main);opacity:0;transition:all .2s}
+.srv:hover::before{opacity:1;height:20px}
+.srv.active::before{opacity:1;height:40px}
+.ch{display:flex;align-items:center;gap:6px;width:100%;padding:6px 8px;border-radius:4px;color:var(--text-muted);font-size:14px;font-weight:500;cursor:pointer;transition:background .15s,transform .1s;text-align:left}
+.ch:hover{background:var(--bg-hover);color:var(--text-main)}
+.ch.active{background:var(--bg-active);color:var(--text-main)}
+.ch:active{transform:scale(.97)}
+.ibtn{transition:all .15s}.ibtn:hover{background:var(--bg-hover)}.ibtn:active{transform:scale(.9)}
+.off{color:#f23f43}
+.msg:hover{background:rgba(0,0,0,.06)}
+video{transform:translateZ(0)}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:#1a1b1e;border-radius:4px}
+.fade{animation:fade .18s ease-out}@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.vtile:fullscreen{background:#000;display:flex;align-items:center;justify-content:center;border-radius:0}
+.vtile.fs-fake{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;z-index:100;background:#000;display:flex;align-items:center;justify-content:center;border-radius:0;margin:0}
+.vtile:fullscreen video{width:100%;height:100%;max-height:none!important;object-fit:contain}
+.vtile.fs-fake video{width:100%;height:100%;max-height:none!important;object-fit:contain}
+.vtile.fill video{object-fit:cover!important}
+.vtile .ov{transition:opacity .25s}
+.vtile:fullscreen .ov{opacity:0;pointer-events:none}
+.vtile.fs-fake .ov{opacity:0;pointer-events:none}
+.vtile:fullscreen.show .ov{opacity:1;pointer-events:auto}
+.vtile.fs-fake.show .ov{opacity:1;pointer-events:auto}
+.vtile .fsonly{display:none}
+.vtile:fullscreen .fsonly{display:flex}
+.vtile.fs-fake .fsonly{display:flex}
+.vtile:fullscreen .nfs{display:none}
+.vtile.fs-fake .nfs{display:none}
+.speaking{outline:2px solid #23a55a;outline-offset:1px;box-shadow:0 0 8px 2px rgba(35,165,90,.7)}
+[data-sp]{transition:box-shadow .12s,outline-color .12s}
+.live-dot{animation:pulse 1.4s infinite}@keyframes pulse{50%{opacity:.4}}
+</style>
+</head>
+<body class="h-screen flex overflow-hidden select-none">
+
+<!-- GİRİŞ -->
+<div id="login-modal" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+  <div class="bg-[#2b2d31] text-white p-6 rounded-xl shadow-2xl w-full max-w-sm space-y-4 fade">
+    <div class="text-center">
+      <h1 class="text-2xl font-extrabold">cool'a hoş geldin</h1>
+      <p class="text-xs text-gray-400 mt-1">Kullanıcı adını yaz ve gir</p>
+    </div>
+    <div>
+      <label class="text-[11px] font-bold text-gray-300 uppercase">Kullanıcı adı</label>
+      <input id="login-username" type="text" value="Mentality" maxlength="24" autofocus class="select-text w-full mt-1 p-2.5 rounded bg-[#1e1f22] text-white outline-none focus:ring-2 focus:ring-[#5865f2] text-sm">
+    </div>
+    <div id="login-err" class="text-xs text-red-400 hidden"></div>
+    <button onclick="enterApp()" class="w-full bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 py-2.5 rounded font-semibold text-sm transition">Giriş yap</button>
+  </div>
+</div>
+
+<!-- SUNUCUNU OLUŞTUR -->
+<div id="create-server-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+  <div class="bg-white text-gray-900 rounded-xl shadow-2xl w-full max-w-md overflow-hidden fade">
+    <div class="p-6 text-center relative">
+      <button onclick="closeCreateModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
+      <h2 class="text-2xl font-extrabold">Sunucunu oluştur</h2>
+      <p class="text-xs text-gray-500 mt-1">Sunucun, arkadaşlarınla takıldığınız yerdir. Kendi sunucunu oluştur ve konuşmaya başla.</p>
+      <div class="mt-5 space-y-2.5 text-left">
+        <button onclick="selectTemplate('Kendim')" class="w-full flex items-center justify-between p-3 border border-gray-200 hover:bg-gray-100 active:scale-[.98] rounded-lg font-bold text-sm transition">
+          <span class="flex items-center gap-3"><span class="text-xl">🎨</span> Kendim oluşturayım</span><span class="text-gray-400">›</span>
+        </button>
+        <div class="text-[11px] font-bold text-gray-500 pt-2">Bir şablonla başla</div>
+        <button onclick="selectTemplate('Oyun')" class="w-full flex items-center justify-between p-3 border border-gray-200 hover:bg-gray-100 active:scale-[.98] rounded-lg font-bold text-sm transition">
+          <span class="flex items-center gap-3"><span class="text-xl">🎮</span> Oyun</span><span class="text-gray-400">›</span>
+        </button>
+        <button onclick="selectTemplate('Arkadaşlar')" class="w-full flex items-center justify-between p-3 border border-gray-200 hover:bg-gray-100 active:scale-[.98] rounded-lg font-bold text-sm transition">
+          <span class="flex items-center gap-3"><span class="text-xl">💖</span> Arkadaşlar</span><span class="text-gray-400">›</span>
+        </button>
+      </div>
+    </div>
+    <div class="bg-gray-100 p-4 text-center">
+      <div class="text-sm font-bold mb-2">Zaten davetin var mı?</div>
+      <button onclick="closeCreateModal();promptJoinServer()" class="w-full bg-gray-600 hover:bg-gray-700 active:scale-95 text-white py-2 rounded font-semibold text-sm transition">Bir sunucuya katıl</button>
+    </div>
+  </div>
+</div>
+
+<div id="backdrop" class="hidden fixed inset-0 bg-black/60 z-30 md:hidden" onclick="closeDrawers()"></div>
+<div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[60] bg-black text-white text-sm px-4 py-2 rounded-lg shadow-lg hidden"></div>
+<div id="audio-box" class="hidden"></div>
+
+<!-- SOL: SUNUCULAR + KANALLAR -->
+<div id="left" class="flex shrink-0 h-full max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:-translate-x-full transition-transform duration-200">
+  <div class="w-[72px] flex flex-col items-center py-3 space-y-2 shrink-0 overflow-y-auto" style="background:var(--bg-servers)">
+    <div id="server-icons" class="flex flex-col items-center space-y-2"></div>
+    <div class="w-8 h-[2px] bg-gray-500/40 rounded"></div>
+    <button onclick="openCreateModal()" title="Bir sunucu ekle" class="w-12 h-12 rounded-3xl hover:rounded-2xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-500 hover:text-white font-bold text-2xl flex items-center justify-center transition-all duration-200 active:scale-95">+</button>
+  </div>
+
+  <div class="w-60 flex flex-col justify-between border-r" style="background:var(--bg-sidebar);border-color:var(--border-col)">
+    <div class="overflow-y-auto">
+      <div class="h-12 px-4 flex items-center justify-between border-b shadow-sm cursor-pointer hover:bg-black/10 transition" style="border-color:var(--border-col)" onclick="copyInvite()" title="Davet kodunu kopyala">
+        <span id="server-name-display" class="font-bold text-sm truncate"></span>
+        <span id="server-code-badge" class="text-[10px] bg-[#5865f2] text-white px-1.5 py-0.5 rounded font-bold"></span>
+      </div>
+      <div class="p-2 text-xs font-medium" style="color:var(--text-muted)">
+        <div onclick="copyInvite()" class="px-2 py-1.5 rounded hover:bg-black/10 active:scale-95 transition cursor-pointer flex items-center gap-2"><span>📨</span> Arkadaşlarını davet et</div>
+      </div>
+      <div class="px-2 space-y-4 mt-1">
+        <div>
+          <div class="flex items-center justify-between px-2 mb-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider" style="color:var(--text-muted)">Metin kanalları</span>
+            <button onclick="addNewChannel('text')" title="Metin kanalı oluştur" class="text-lg font-bold hover:text-indigo-400 active:scale-90 transition" style="color:var(--text-muted)">+</button>
+          </div>
+          <div id="text-channels-list" class="space-y-0.5"></div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between px-2 mb-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider" style="color:var(--text-muted)">Ses kanalları</span>
+            <button onclick="addNewChannel('voice')" title="Ses kanalı oluştur" class="text-lg font-bold hover:text-indigo-400 active:scale-90 transition" style="color:var(--text-muted)">+</button>
+          </div>
+          <div id="voice-channels-list" class="space-y-1"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="p-2 space-y-2" style="background:var(--bg-user)">
+      <div id="voice-active-panel" class="hidden p-2 rounded-lg bg-black/20 space-y-2 fade">
+        <div class="flex items-center justify-between">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-emerald-500">Ses bağlantısı kuruldu</div>
+            <div id="connected-voice-name" class="text-[10px] truncate" style="color:var(--text-muted)"></div>
+          </div>
+          <button onclick="leaveVoice()" title="Bağlantıyı kes" class="p-1.5 rounded bg-red-600 hover:bg-red-700 active:scale-90 text-white text-xs transition">📞</button>
+        </div>
+        <div class="flex gap-1.5">
+          <select id="quality-select" onchange="qualityChanged()" class="flex-1 min-w-0 text-[11px] p-1.5 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
+            <option value="1080p60">1080p 60 FPS (10 Mbps)</option>
+            <option value="4k60">4K 60 FPS (20 Mbps)</option>
+          </select>
+          <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
+        </div>
+      </div>
+      <div class="flex items-center justify-between px-1">
+        <div class="flex items-center gap-2 min-w-0">
+          <div id="my-avatar" class="w-8 h-8 rounded-full bg-[#5865f2] text-white flex items-center justify-center font-bold text-xs shrink-0">M</div>
+          <div class="min-w-0"><div id="my-name" class="text-xs font-bold truncate"></div><div class="text-[10px]" style="color:var(--text-muted)">Çevrimiçi</div></div>
+        </div>
+        <div class="flex gap-0.5">
+          <button id="btn-mute" onclick="toggleMute()" title="Mikrofon" class="ibtn w-8 h-8 rounded">🎤</button>
+          <button id="btn-deaf" onclick="toggleDeaf()" title="Sağırlaştır" class="ibtn w-8 h-8 rounded">🎧</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ORTA -->
+<div class="flex-1 flex flex-col min-w-0 h-full">
+  <div class="h-12 px-3 flex items-center justify-between border-b shadow-sm shrink-0" style="border-color:var(--border-col)">
+    <div class="flex items-center gap-2 min-w-0">
+      <button onclick="toggleLeft()" class="md:hidden ibtn w-9 h-9 rounded text-lg">☰</button>
+      <span style="color:var(--text-muted)" class="text-xl">#</span>
+      <span id="chat-title" class="font-bold text-sm truncate"></span>
+    </div>
+    <div class="flex items-center gap-1">
+      <button id="theme-btn" onclick="toggleTheme()" class="ibtn px-2 h-9 rounded text-xs font-semibold">☀️ Açık tema</button>
+      <button onclick="toggleMembers()" title="Üyeler" class="ibtn w-9 h-9 rounded text-lg">👥</button>
+    </div>
+  </div>
+
+  <div id="stage" class="hidden grid gap-2 p-2 bg-black/40 shrink-0 max-h-[60vh] overflow-y-auto" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))"></div>
+
+  <div id="messages" class="select-text flex-1 overflow-y-auto px-4 py-3"></div>
+
+  <div class="px-4 pb-4 pt-1 shrink-0">
+    <input id="msg-input" type="text" autocomplete="off" placeholder="Mesaj gönder" class="select-text w-full px-4 py-2.5 rounded-lg outline-none text-sm" style="background:var(--bg-input);color:var(--text-main)">
+  </div>
+</div>
+
+<!-- SAĞ: ÜYELER -->
+<div id="members" class="w-60 shrink-0 h-full overflow-y-auto p-3 border-l max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-40" style="background:var(--bg-sidebar);border-color:var(--border-col)">
+  <div id="members-title" class="text-[11px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-muted)"></div>
+  <div id="members-list" class="space-y-1"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NO_SERVER = typeof io === 'undefined';
+const socket = NO_SERVER ? { id: '', on() {}, emit() {} } : io();
+if (NO_SERVER) {
+  const e = $('login-err');
+  e.textContent = 'Sunucuya bağlanılamadı. Bu dosyayı önizlemede değil, "node server.js" çalıştırıp http://localhost:3000 adresinden aç.';
+  e.classList.remove('hidden');
+}
+
+let me = 'Mentality', srv = null, activeText = null, voiceCh = null;
+let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf = false;
+const pcs = {}, remote = {}, els = {};
+const Q = { '1080p60': { w: 1920, h: 1080, bps: 10e6, min: 5e6, start: 9e6 }, '4k60': { w: 3840, h: 2160, bps: 20e6, min: 9e6, start: 15e6 } };
+let joined = [];
+try { joined = JSON.parse(localStorage.getItem('dc-servers') || '[]'); } catch (e) {}
+
+/* ---------- Ses efektleri (Web Audio) ---------- */
+let ac;
+function tone(seq) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    seq.forEach(([f, t, d]) => {
+      const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + t;
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(0.15, s + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + d);
+      o.connect(g); g.connect(ac.destination);
+      o.start(s); o.stop(s + d + 0.03);
+    });
+  } catch (e) {}
+}
+const SFX = {
+  join: () => tone([[523, 0, .12], [784, .1, .2]]),
+  leave: () => tone([[784, 0, .12], [392, .1, .22]]),
+  mute: () => tone([[330, 0, .14]]),
+  unmute: () => tone([[660, 0, .14]]),
+  click: () => tone([[900, 0, .05]]),
+  msg: () => tone([[880, 0, .07], [1175, .07, .1]])
+};
+document.addEventListener('click', e => { if (e.target.closest('.srv,.ch')) SFX.click(); });
+
+/* ---------- Konuşma göstergesi (yeşil halka) ---------- */
+const watchers = {};
+function actx() {
+  ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
+  return ac;
+}
+function watch(key, track, peer, sid) {
+  if (watchers[key] || !track) return;
+  try {
+    const c = actx(), src = c.createMediaStreamSource(new MediaStream([track])), an = c.createAnalyser();
+    an.fftSize = 512; src.connect(an);
+    watchers[key] = { an, src, buf: new Uint8Array(an.fftSize), peer, sid, hold: 0 };
+  } catch (e) {}
+}
+function unwatch(pred) {
+  for (const k in watchers) if (pred(watchers[k])) { try { watchers[k].src.disconnect(); } catch (e) {} delete watchers[k]; }
+}
+setInterval(() => {
+  const now = Date.now(), sp = {};
+  for (const k in watchers) {
+    const w = watchers[k];
+    w.an.getByteTimeDomainData(w.buf);
+    let s = 0;
+    for (let i = 0; i < w.buf.length; i++) { const x = (w.buf[i] - 128) / 128; s += x * x; }
+    if (Math.sqrt(s / w.buf.length) > 0.03) w.hold = now + 250;
+    const u = voiceUsers[w.peer];
+    if (w.sid && u && u.streamId === w.sid) continue; // ekran paylaşımı sesi konuşma sayılmaz
+    if (now < w.hold) sp[w.peer] = true;
+  }
+  document.querySelectorAll('[data-sp]').forEach(el => el.classList.toggle('speaking', !!sp[el.dataset.sp]));
+}, 100);
+
+function toast(t) {
+  const el = $('toast'); el.textContent = t; el.classList.remove('hidden');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+/* ---------- Giriş / sunucu yönetimi ---------- */
+try { const n = localStorage.getItem('dc-name'); if (n) $('login-username').value = n; } catch (e) {}
+$('login-username').addEventListener('keydown', e => { if (e.key === 'Enter') enterApp(); });
+function enterApp() {
+  me = $('login-username').value.trim() || 'Misafir';
+  try { localStorage.setItem('dc-name', me); } catch (e) {}
+  joinServer('ANA-ODA', err => {
+    if (err) { const e = $('login-err'); e.textContent = err; e.classList.remove('hidden'); return; }
+    $('login-modal').classList.add('hidden');
+    $('my-name').textContent = me; $('my-avatar').textContent = me[0].toUpperCase();
+    SFX.join();
+  });
+}
+function joinServer(code, cb) {
+  if (voiceCh) leaveVoice();
+  socket.emit('join-server', { serverId: code, username: me }, res => {
+    if (res.error) return cb ? cb(res.error) : toast(res.error);
+    setServer(res.server);
+    cb && cb();
+  });
+}
+function setServer(s) {
+  srv = s;
+  activeText = (s.channels.find(c => c.type === 'text') || {}).id;
+  if (!joined.find(j => j.id === s.id)) joined.push({ id: s.id, name: s.name, icon: s.icon });
+  try { localStorage.setItem('dc-servers', JSON.stringify(joined)); } catch (e) {}
+  $('server-name-display').textContent = s.name;
+  $('server-code-badge').textContent = s.id;
+  renderServers(); renderChannels(); renderMessages();
+}
+function switchServer(id) { if (srv && srv.id === id) return; joinServer(id); closeDrawers(); }
+function renderServers() {
+  $('server-icons').innerHTML = joined.map(j =>
+    `<div class="srv ${srv && srv.id === j.id ? 'active' : ''}" title="${esc(j.name)}" onclick="switchServer('${j.id}')">${esc(j.icon)}</div>`).join('');
+}
+function openCreateModal() { $('create-server-modal').classList.remove('hidden'); }
+function closeCreateModal() { $('create-server-modal').classList.add('hidden'); }
+function selectTemplate(t) {
+  const name = prompt('Sunucu adı:', me + ' Sunucusu');
+  if (name === null) return;
+  socket.emit('create-server', { serverName: name, template: t, username: me }, s => {
+    closeCreateModal();
+    joinServer(s.id, () => toast('Sunucu oluşturuldu! Davet kodu: ' + s.id));
+  });
+}
+function promptJoinServer() {
+  const c = prompt('Davet kodunu gir:');
+  if (c) joinServer(c.trim());
+}
+function copyInvite() {
+  const code = srv.id;
+  const done = () => toast('Davet kodu kopyalandı: ' + code);
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(code).then(done, () => prompt('Davet kodu:', code));
+  else prompt('Davet kodu:', code);
+}
+function addNewChannel(type) {
+  const n = prompt(type === 'text' ? 'Metin kanalı adı:' : 'Ses kanalı adı:');
+  if (n && n.trim()) socket.emit('create-channel', { name: n, type });
+}
+
+/* ---------- Kanallar / mesajlar / üyeler ---------- */
+function renderChannels() {
+  if (!srv) return;
+  $('text-channels-list').innerHTML = srv.channels.filter(c => c.type === 'text').map(c =>
+    `<button class="ch ${c.id === activeText ? 'active' : ''}" onclick="selectText('${c.id}')"><span class="text-lg leading-none opacity-70">#</span><span class="truncate">${esc(c.name)}</span></button>`).join('');
+  $('voice-channels-list').innerHTML = srv.channels.filter(c => c.type === 'voice').map(c => {
+    const users = Object.entries(voiceUsers).filter(([, u]) => u.channelId === c.id);
+    return `<div><button class="ch ${voiceCh === c.id ? 'active' : ''}" onclick="joinVoice('${c.id}')"><span class="opacity-70">🔊</span><span class="truncate">${esc(c.name)}</span></button>` +
+      users.map(([id, u]) => `<div class="flex items-center gap-2 pl-7 pr-2 py-1 text-xs fade" style="color:var(--text-muted)">
+        <div data-sp="${esc(id)}" class="w-6 h-6 rounded-full bg-[#5865f2] text-white flex items-center justify-center text-[10px] font-bold ${u.isSharing ? 'ring-2 ring-red-500' : ''}">${esc(u.username[0].toUpperCase())}</div>
+        <span class="truncate flex-1">${esc(u.username)}</span>
+        ${u.isSharing ? '<span class="bg-red-600 text-white text-[9px] font-bold px-1 rounded live-dot">CANLI</span>' : ''}
+        ${u.isMuted || u.isDeafened ? '<span class="off">🔇</span>' : ''}${u.isDeafened ? '<span class="off">🙉</span>' : ''}</div>`).join('') + '</div>';
+  }).join('');
+  const ch = srv.channels.find(c => c.id === activeText);
+  $('chat-title').textContent = ch ? ch.name : '';
+  $('msg-input').placeholder = ch ? `#${ch.name} kanalına mesaj gönder` : 'Mesaj gönder';
+}
+function selectText(id) { activeText = id; renderChannels(); renderMessages(); closeDrawers(); }
+function msgHTML(m) {
+  return `<div class="msg flex gap-3 px-2 py-1.5 rounded fade"><div class="w-10 h-10 rounded-full bg-[#5865f2] text-white flex items-center justify-center font-bold shrink-0">${esc(m.username[0].toUpperCase())}</div>
+  <div class="min-w-0"><div><span class="font-bold text-sm">${esc(m.username)}</span> <span class="text-[11px]" style="color:var(--text-muted)">${esc(m.time)}</span></div><div class="text-sm break-words">${esc(m.text)}</div></div></div>`;
+}
+function renderMessages() {
+  const list = (srv && srv.messages[activeText]) || [];
+  const ch = srv && srv.channels.find(c => c.id === activeText);
+  let html = '';
+  if (!list.length && ch) {
+    html = `<div class="fade py-6"><h2 class="text-2xl font-extrabold">#${esc(ch.name)} kanalına hoş geldin!</h2>
+      <p class="text-sm mb-4" style="color:var(--text-muted)">Burası sohbetin başlangıcı. Başlamak için bir şey seç:</p>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 max-w-2xl">
+        <button onclick="copyInvite()" class="ibtn p-3 rounded-lg text-left text-sm font-semibold border border-gray-500/30">📨 Arkadaşını davet et</button>
+        <button onclick="quickVoice()" class="ibtn p-3 rounded-lg text-left text-sm font-semibold border border-gray-500/30">🔊 Ses kanalına katıl</button>
+        <button onclick="$('msg-input').focus()" class="ibtn p-3 rounded-lg text-left text-sm font-semibold border border-gray-500/30">💬 İlk mesajını gönder</button></div></div>`;
+  }
+  $('messages').innerHTML = html + list.map(msgHTML).join('');
+  $('messages').scrollTop = 1e9;
+}
+function quickVoice() { const v = srv.channels.find(c => c.type === 'voice'); if (v) joinVoice(v.id); }
+$('msg-input').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const t = e.target.value.trim();
+  if (!t || !activeText) return;
+  socket.emit('send-message', { channelId: activeText, text: t });
+  e.target.value = '';
+});
+function renderMembers() {
+  const arr = Object.values(members);
+  $('members-title').textContent = `Çevrimiçi — ${arr.length}`;
+  $('members-list').innerHTML = arr.map(m => `<div class="flex items-center gap-2 p-1.5 rounded hover:bg-black/10 transition">
+    <div class="relative"><div class="w-8 h-8 rounded-full bg-[#5865f2] text-white flex items-center justify-center text-xs font-bold">${esc(m.username[0].toUpperCase())}</div>
+    <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2" style="border-color:var(--bg-sidebar)"></span></div>
+    <span class="text-sm font-medium truncate">${esc(m.username)}</span></div>`).join('');
+}
+
+socket.on('update-members', m => { members = m; renderMembers(); });
+socket.on('channels-updated', c => { srv.channels = c; c.forEach(ch => { if (ch.type === 'text' && !srv.messages[ch.id]) srv.messages[ch.id] = []; }); renderChannels(); });
+socket.on('new-message', ({ channelId, msg }) => {
+  if (!srv.messages[channelId]) srv.messages[channelId] = [];
+  srv.messages[channelId].push(msg);
+  if (channelId === activeText) {
+    if (srv.messages[channelId].length === 1) renderMessages();
+    else { $('messages').insertAdjacentHTML('beforeend', msgHTML(msg)); $('messages').scrollTop = 1e9; }
+  }
+  if (msg.username !== me) SFX.msg();
+});
+socket.on('update-voice-users', v => {
+  const before = Object.keys(voiceUsers).filter(id => voiceUsers[id].channelId === voiceCh).length;
+  voiceUsers = v;
+  if (voiceCh) {
+    const after = Object.keys(v).filter(id => v[id].channelId === voiceCh).length;
+    if (after > before && before) SFX.join();
+    if (after < before) SFX.leave();
+    for (const id in pcs) if (!v[id] || v[id].channelId !== voiceCh) closePC(id);
+  }
+  renderChannels(); renderStreams();
+});
+
+/* ---------- WebRTC ---------- */
+const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+
+function preferH264(tr) {
+  try {
+    const caps = RTCRtpSender.getCapabilities('video').codecs;
+    const h = caps.filter(c => c.mimeType === 'video/H264');
+    const o = caps.filter(c => c.mimeType !== 'video/H264');
+    if (h.length) tr.setCodecPreferences([...h, ...o]);
+  } catch (e) {}
+}
+function forceH264(pc) {
+  pc.getTransceivers().forEach(t => { if (t.receiver && t.receiver.track && t.receiver.track.kind === 'video') preferH264(t); });
+}
+function boostSDP(sdp) {
+  try {
+    const q = Q[$('quality-select').value];
+    const prm = `x-google-min-bitrate=${q.min / 1000 | 0};x-google-start-bitrate=${q.start / 1000 | 0};x-google-max-bitrate=${q.bps / 1000 | 0}`;
+    return sdp.split(/\r?\nm=/).map((sec, i) => {
+      if (i === 0) return sec;
+      if (sec.startsWith('audio')) {
+        const m = sec.match(/a=rtpmap:(\d+) opus\//);
+        if (m) {
+          const re = new RegExp('a=fmtp:' + m[1] + ' ([^\\r\\n]*)');
+          sec = sec.replace(re, (x, f) => 'a=fmtp:' + m[1] + ' ' + f.replace(/;?(stereo|sprop-stereo|maxaveragebitrate|useinbandfec|minptime|usedtx|cbr)=\d+/g, '').replace(/^;/, '') + ';minptime=10;useinbandfec=1;usedtx=0;stereo=1;sprop-stereo=1;maxaveragebitrate=128000').replace(' ;', ' ');
+        }
+        return sec;
+      }
+      if (!sec.startsWith('video')) return sec;
+      const pts = [...sec.matchAll(/a=rtpmap:(\d+) (?:H264|VP8|VP9|AV1)\//g)].map(m => m[1]);
+      pts.forEach(pt => {
+        const re = new RegExp('(a=fmtp:' + pt + ' [^\\r\\n]*)');
+        if (re.test(sec)) sec = sec.replace(re, '$1;' + prm);
+        else sec = sec.replace(new RegExp('(a=rtpmap:' + pt + ' [^\\r\\n]*)'), '$1\r\na=fmtp:' + pt + ' ' + prm);
+      });
+      return sec;
+    }).join('\r\nm=');
+  } catch (e) { return sdp; }
+}
+async function tune(pc) {
+  const q = Q[$('quality-select').value];
+  const vt = scr && scr.getVideoTracks()[0];
+  if (!vt) return;
+  for (const s of pc.getSenders()) {
+    if (s.track !== vt) continue;
+    try {
+      const p = s.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: 60, scaleResolutionDownBy: 1, priority: 'high', networkPriority: 'high' });
+      p.degradationPreference = 'maintain-framerate';
+      await s.setParameters(p);
+    } catch (e) {}
+  }
+}
+function addScreen(id) {
+  const st = pcs[id]; if (!st || !scr) return;
+  st.scrSenders = [];
+  scr.getTracks().forEach(t => {
+    const sn = st.pc.addTrack(t, scr);
+    st.scrSenders.push(sn);
+    if (t.kind === 'video') preferH264(st.pc.getTransceivers().find(x => x.sender === sn));
+  });
+  tune(st.pc);
+}
+function getPC(id) {
+  if (pcs[id]) return pcs[id].pc;
+  const pc = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 4 });
+  const st = pcs[id] = { pc, making: false, ignore: false, polite: socket.id < id, scrSenders: [] };
+  pc.onnegotiationneeded = async () => {
+    try {
+      st.making = true;
+      await pc.setLocalDescription();
+      socket.emit('signal', { to: id, signal: { description: pc.localDescription } });
+    } catch (e) { console.error(e); } finally { st.making = false; }
+  };
+  pc.onicecandidate = e => { if (e.candidate) socket.emit('signal', { to: id, signal: { candidate: e.candidate } }); };
+  pc.ontrack = e => {
+    try { const vid = e.track.kind === 'video'; e.receiver.jitterBufferTarget = vid ? 40 : 60; e.receiver.playoutDelayHint = vid ? 0.04 : 0.06; } catch (x) {}
+    const s = e.streams[0]; if (!s) return;
+    if (e.track.kind === 'audio') watch(id + ':' + e.track.id, e.track, id, s.id);
+    if (!remote[id]) remote[id] = new Map();
+    remote[id].set(s.id, s);
+    s.onremovetrack = () => { if (!s.getTracks().length) { remote[id] && remote[id].delete(s.id); renderStreams(); } };
+    renderStreams();
+  };
+  pc.onsignalingstatechange = () => { if (pc.signalingState === 'stable' && scr) tune(pc); };
+  pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') pc.restartIce(); };
+  if (mic) mic.getTracks().forEach(t => pc.addTrack(t, mic));
+  else {
+    // Mikrofon yoksa bile karşıdan ses/yayın alabilmek için sadece-alıcı hatlar aç
+    try { pc.addTransceiver('audio', { direction: 'recvonly' }); pc.addTransceiver('video', { direction: 'recvonly' }); } catch (e) {}
+  }
+  if (scr) addScreen(id);
+  return pc;
+}
+function closePC(id) {
+  if (pcs[id]) { try { pcs[id].pc.close(); } catch (e) {} delete pcs[id]; }
+  unwatch(w => w.peer === id);
+  delete remote[id]; renderStreams();
+}
+socket.on('signal', async ({ from, signal }) => {
+  if (!voiceCh) return;
+  const pc = getPC(from), st = pcs[from];
+  try {
+    if (signal.description) {
+      const d = signal.description;
+      const collision = d.type === 'offer' && (st.making || pc.signalingState !== 'stable');
+      st.ignore = !st.polite && collision;
+      if (st.ignore) return;
+      await pc.setRemoteDescription({ type: d.type, sdp: boostSDP(d.sdp) });
+      if (d.type === 'offer') {
+        forceH264(pc);
+        await pc.setLocalDescription();
+        socket.emit('signal', { to: from, signal: { description: pc.localDescription } });
+      }
+    } else if (signal.candidate) {
+      try { await pc.addIceCandidate(signal.candidate); } catch (e) { if (!st.ignore) throw e; }
+    }
+  } catch (e) { console.error(e); }
+});
+
+/* ---------- Ses ---------- */
+async function joinVoice(chId) {
+  if (voiceCh === chId) return;
+  if (voiceCh) leaveVoice();
+  let micErr = null;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw Object.assign(new Error('insecure'), { name: 'InsecureContext' });
+    }
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    mic = null;
+    const n = e && e.name;
+    micErr = n === 'NotAllowedError' || n === 'SecurityError'
+      ? 'Mikrofon izni verilmedi (tarayıcı site ayarlarından izin ver). Dinleyici olarak katıldın.'
+      : n === 'NotFoundError' || n === 'OverconstrainedError'
+      ? 'Mikrofon bulunamadı. Dinleyici olarak katıldın.'
+      : n === 'NotReadableError'
+      ? 'Mikrofon başka uygulama tarafından kullanılıyor. Dinleyici olarak katıldın.'
+      : n === 'InsecureContext'
+      ? 'Bu sayfa güvenli (https) değil, mikrofon kullanılamaz. Dinleyici olarak katıldın.'
+      : 'Mikrofon açılamadı (' + (n || 'bilinmeyen hata') + '). Dinleyici olarak katıldın.';
+    muted = true; updateAudioUI();
+  }
+  socket.emit('join-voice', { channelId: chId }, res => {
+    if (res.error) { if (mic) mic.getTracks().forEach(t => t.stop()); mic = null; return toast(res.error); }
+    voiceCh = chId;
+    if (micErr) toast(micErr);
+    if (mic) watch('me', mic.getAudioTracks()[0], socket.id, null);
+    applyMic();
+    res.peers.forEach(id => getPC(id));
+    const ch = srv.channels.find(c => c.id === chId);
+    $('connected-voice-name').textContent = `${ch ? ch.name : ''} / ${srv.name}`;
+    $('voice-active-panel').classList.remove('hidden');
+    SFX.join(); emitState(); renderChannels();
+  });
+}
+function leaveVoice() {
+  if (!voiceCh) return;
+  if (scr) stopShare(true);
+  Object.keys(pcs).forEach(closePC);
+  unwatch(() => true);
+  if (mic) mic.getTracks().forEach(t => t.stop());
+  mic = null; voiceCh = null;
+  socket.emit('leave-voice');
+  $('voice-active-panel').classList.add('hidden');
+  renderChannels(); renderStreams(); SFX.leave();
+}
+function applyMic() { if (mic) mic.getAudioTracks().forEach(t => (t.enabled = !muted && !deaf)); }
+function emitState() {
+  if (!voiceCh) return;
+  socket.emit('voice-state', { isMuted: muted, isDeafened: deaf, isSharing: !!scr, streamId: scr ? scr.id : null });
+}
+function updateAudioUI() {
+  $('btn-mute').textContent = muted || deaf ? '🔇' : '🎤';
+  $('btn-mute').classList.toggle('off', muted || deaf);
+  $('btn-deaf').textContent = deaf ? '🙉' : '🎧';
+  $('btn-deaf').classList.toggle('off', deaf);
+}
+function toggleMute() {
+  if (deaf) { deaf = false; muted = false; } else muted = !muted;
+  muted || deaf ? SFX.mute() : SFX.unmute();
+  applyMic(); applyDeaf(); updateAudioUI(); emitState();
+}
+function toggleDeaf() {
+  deaf = !deaf;
+  deaf ? SFX.mute() : SFX.unmute();
+  applyMic(); applyDeaf(); updateAudioUI(); emitState();
+}
+function applyDeaf() { for (const k in els) if (els[k].media) els[k].media.muted = deaf || els[k].local; }
+
+/* ---------- Ekran paylaşımı ---------- */
+async function toggleShare() {
+  if (!voiceCh) return toast('Önce bir ses kanalına katıl.');
+  if (scr) return stopShare();
+  if (!navigator.mediaDevices.getDisplayMedia) return toast('Bu cihaz ekran paylaşımını desteklemiyor (bilgisayardan paylaş).');
+  const q = Q[$('quality-select').value];
+  try {
+    scr = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+  } catch (e) { return; }
+  const v = scr.getVideoTracks()[0];
+  v.contentHint = 'motion';
+  v.onended = () => stopShare();
+  const a = scr.getAudioTracks()[0];
+  if (a) a.contentHint = 'music';
+  emitState();
+  Object.keys(pcs).forEach(addScreen);
+  $('share-btn').textContent = '⏹️ Yayını durdur';
+  $('share-btn').classList.replace('bg-[#5865f2]', 'bg-red-600');
+  SFX.join(); renderStreams();
+  if (!a) toast('Sistem sesi paylaşılmadı. Pencere seçerken "Sistem sesini paylaş" kutusunu işaretle.');
+}
+function stopShare(silent) {
+  if (!scr) return;
+  const s = scr; scr = null;
+  for (const id in pcs) { pcs[id].scrSenders.forEach(sn => { try { pcs[id].pc.removeTrack(sn); } catch (e) {} }); pcs[id].scrSenders = []; }
+  s.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  $('share-btn').textContent = '🖥️ Ekran paylaş';
+  $('share-btn').classList.replace('bg-red-600', 'bg-[#5865f2]');
+  if (!silent) { emitState(); SFX.leave(); }
+  renderStreams();
+}
+async function qualityChanged() {
+  if (!scr) return;
+  const q = Q[$('quality-select').value];
+  try { await scr.getVideoTracks()[0].applyConstraints({ width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } }); } catch (e) {}
+  for (const id in pcs) tune(pcs[id].pc);
+}
+
+/* ---------- Yayın oynatıcıları ---------- */
+function makeTile(stream, label, local) {
+  if (local) {
+    const n = document.createElement('div');
+    n.className = 'vtile relative bg-black/60 rounded-lg flex items-center justify-center h-24 text-sm font-bold text-white';
+    n.textContent = '🔴 Ekranın paylaşılıyor';
+    return { node: n, media: null, local, tile: true };
+  }
+  const d = document.createElement('div');
+  d.className = 'vtile relative bg-black rounded-lg overflow-hidden'; d.style.contain = 'layout paint';
+  const v = document.createElement('video');
+  v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.srcObject = stream;
+  v.muted = local || deaf; v.className = 'w-full max-h-[56vh] object-contain bg-black';
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  const btn = 'bg-black/70 hover:bg-black text-white text-xs px-3 py-2 rounded active:scale-95 transition';
+  d.innerHTML = `<div class="ov absolute top-2 left-2 text-xs font-bold bg-black/70 text-white px-2 py-1 rounded">${'🔴 ' + esc(label)}</div>
+    <button class="ov nfs absolute bottom-2 right-2 ${btn}" data-a="enter">⛶ Tam ekran</button>
+    <div class="ov fsonly absolute top-3 right-3 gap-2" style="padding-top:env(safe-area-inset-top,0px)">
+      <button class="${btn}" data-a="fill">↔ Doldur</button><button class="${btn}" data-a="exit">✕ Kapat</button>
+    </div>`;
+  let vol = 1;
+  try { const sv = parseFloat(localStorage.getItem('dc-vol')); if (!isNaN(sv)) vol = Math.min(1, Math.max(0, sv)); } catch (e) {}
+  v.volume = vol;
+  d.insertAdjacentHTML('beforeend', `<div class="ov absolute bottom-2 left-2 flex items-center gap-2 bg-black/70 text-white text-xs px-2 py-1.5 rounded">
+    <button data-a="vmute" class="vico text-sm leading-none">🔊</button>
+    <input type="range" class="vol" min="0" max="100" step="1" value="${Math.round(vol * 100)}" style="width:96px;accent-color:#5865f2">
+    <span class="vpct w-8 text-right">${Math.round(vol * 100)}%</span></div>`);
+  d.insertBefore(v, d.firstChild);
+  const isFS = () => d.classList.contains('fs-fake');
+  const flash = () => {
+    d.classList.add('show'); clearTimeout(d._t);
+    d._t = setTimeout(() => d.classList.remove('show'), 3000);
+  };
+  const vr = d.querySelector('.vol'), vi = d.querySelector('.vico'), vp = d.querySelector('.vpct');
+  let lastVol = vol || 1;
+  const setVol = x => {
+    x = Math.min(1, Math.max(0, x)); v.volume = x;
+    vr.value = Math.round(x * 100); vp.textContent = Math.round(x * 100) + '%';
+    vi.textContent = x === 0 ? '🔇' : x < .5 ? '🔉' : '🔊';
+    if (x > 0) lastVol = x;
+    try { localStorage.setItem('dc-vol', String(x)); } catch (e) {}
+  };
+  vr.addEventListener('input', () => { setVol(vr.value / 100); flash(); });
+  setVol(vol);
+  const enter = () => {
+    if (isFS()) return;
+    d.classList.add('fs-fake'); d.classList.remove('show');
+    try { history.pushState({ fs: 1 }, ''); d._pushed = true; } catch (e) {}
+    try { const f = d.requestFullscreen || d.webkitRequestFullscreen; if (f) { const r = f.call(d); if (r && r.catch) r.catch(() => {}); } } catch (e) {}
+    try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+  };
+  const exit = fromPop => {
+    clearTimeout(d._t); d.classList.remove('show', 'fs-fake');
+    if (d._pushed) { d._pushed = false; if (!fromPop) { try { history.back(); } catch (e) {} } }
+    try { if (document.fullscreenElement === d || document.webkitFullscreenElement === d) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+    try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) {}
+  };
+  d._enter = enter; d._exit = exit;
+  d.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b) {
+      const a = b.dataset.a;
+      if (a === 'enter') enter();
+      else if (a === 'exit') exit(false);
+      else if (a === 'vmute') { setVol(v.volume === 0 ? lastVol : 0); flash(); }
+      else if (a === 'fill') { const f = d.classList.toggle('fill'); b.textContent = f ? '↔ Sığdır' : '↔ Doldur'; flash(); }
+      return;
+    }
+    if (e.target.closest('.vol')) { flash(); return; }
+    if (isFS()) { d.classList.contains('show') ? d.classList.remove('show') : flash(); }
+  });
+  v.ondblclick = () => { if (isFS()) d.classList.toggle('fill'); else enter(); };
+  d.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && isFS() && d._realFS) { d._realFS = false; exit(true); } else if (document.fullscreenElement === d) d._realFS = true; });
+  return { node: d, media: v, local, tile: true };
+}
+function renderStreams() {
+  const live = new Set();
+  const add = (key, make) => {
+    live.add(key);
+    if (!els[key]) {
+      els[key] = make();
+      (els[key].tile ? $('stage') : $('audio-box')).appendChild(els[key].node);
+    }
+  };
+  if (scr) add('local', () => makeTile(scr, '', true));
+  for (const id in remote) {
+    const sid = voiceUsers[id] && voiceUsers[id].streamId;
+    remote[id].forEach(st => {
+      if (st.id === sid && st.getVideoTracks().length) {
+        add('v' + st.id, () => makeTile(st, (voiceUsers[id] || {}).username || 'Yayın', false));
+      } else if (st.id !== sid) {
+        add('a' + st.id, () => {
+          const a = document.createElement('audio');
+          a.autoplay = true; a.srcObject = st; a.muted = deaf;
+          a.play().catch(() => {});
+          return { node: a, media: a, local: false, tile: false };
+        });
+      }
+    });
+  }
+  for (const k in els) if (!live.has(k)) { els[k].node.remove(); delete els[k]; }
+  $('stage').classList.toggle('hidden', !$('stage').children.length);
+}
+
+/* ---------- Tema & çekmeceler ---------- */
+function toggleTheme() {
+  const l = document.body.classList.toggle('light-theme');
+  $('theme-btn').textContent = l ? '🌙 Koyu tema' : '☀️ Açık tema';
+}
+function toggleLeft() {
+  $('left').classList.toggle('max-md:-translate-x-full');
+  $('backdrop').classList.toggle('hidden', $('left').classList.contains('max-md:-translate-x-full'));
+}
+function toggleMembers() {
+  $('members').classList.toggle('hidden');
+  $('backdrop').classList.toggle('hidden', $('members').classList.contains('hidden') || window.innerWidth >= 768);
+}
+function closeDrawers() {
+  $('left').classList.add('max-md:-translate-x-full');
+  if (window.innerWidth < 768) $('members').classList.add('hidden');
+  $('backdrop').classList.add('hidden');
+}
+if (window.innerWidth < 768) $('members').classList.add('hidden');
+window.addEventListener('popstate', () => { for (const k in els) { const n = els[k].node; if (n && n._exit && n.classList.contains('fs-fake')) n._exit(true); } });
+const mqL = window.matchMedia('(orientation: landscape) and (max-height: 520px)');
+function onRotate() {
+  const tiles = Object.values(els).filter(x => x.node && x.node._enter);
+  tiles.forEach((x, i) => {
+    const n = x.node;
+    if (mqL.matches) { if (i === 0) n._enter(); }
+    else if (n.classList.contains('fs-fake')) n._exit(false);
+  });
+}
+mqL.addEventListener ? mqL.addEventListener('change', onRotate) : mqL.addListener(onRotate);
+updateAudioUI();
+</script>
+</body>
+</html>
