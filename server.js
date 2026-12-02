@@ -45,7 +45,8 @@ const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const findEmail = e => Object.values(db.users).find(u => u.email === e);
 const nameTaken = n => Object.values(db.users).some(u => u.username.toLowerCase() === n.toLowerCase());
 // Herkese açık profil (e-posta/şifre ASLA burada yok)
-const pub = u => ({ id: u.id, username: u.username, bio: u.bio || '', av: u.avatar ? u.avatarV : 0, bn: u.banner ? u.bannerV : 0, owner: !!OWNER && u.email === OWNER });
+const pub = u => ({ id: u.id, username: u.username, bio: u.bio || '', av: u.avatar ? u.avatarV : 0, bn: u.banner ? u.bannerV : 0, owner: !!OWNER && u.email === OWNER, st: u.status === 'invisible' ? 'offline' : (u.status || 'online'), game: u.game || '' });
+const mine = u => ({ ...pub(u), email: u.email, rules: !!u.rules, status: u.status || 'online' });
 function newSession(uid) {
   const tok = crypto.randomBytes(32).toString('hex');
   db.sessions[sha(tok)] = { uid, exp: Date.now() + 30 * 864e5 };
@@ -85,6 +86,8 @@ app.use(express.json({ limit: '10kb' }));
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/api/config', (req, res) => res.json({ turnstile: TS_SITE }));
+app.get('/robots.txt', (q, r) => r.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: https://${q.headers.host}/sitemap.xml\n`));
+app.get('/sitemap.xml', (q, r) => r.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${q.headers.host}/</loc><changefreq>weekly</changefreq></url></urlset>`));
 
 // Avatar / banner görselleri
 app.get('/u/:id/:k', (req, res) => {
@@ -161,7 +164,7 @@ app.post('/api/verify', authLim, (q, r) => {
   const id = crypto.randomBytes(8).toString('hex');
   db.users[id] = { id, email, username: p.username, pass: p.hash, avatar: '', banner: '', bio: '', avatarV: 0, bannerV: 0, created: Date.now() };
   save();
-  r.json({ token: newSession(id), me: pub(db.users[id]) });
+  r.json({ token: newSession(id), me: mine(db.users[id]) });
 });
 
 const DUMMY = bcrypt.hashSync('dummy-password', 10);
@@ -171,22 +174,65 @@ app.post('/api/login', authLim, async (q, r) => {
     const u = findEmail(email);
     const ok = await bcrypt.compare(String(q.body.password || '').slice(0, 72), u ? u.pass : DUMMY);
     if (!u || !ok) return r.status(401).json({ error: 'E-posta veya şifre hatalı.' });
-    r.json({ token: newSession(u.id), me: pub(u) });
+    r.json({ token: newSession(u.id), me: mine(u) });
   } catch (e) { r.status(500).json({ error: 'Sunucu hatası.' }); }
 });
 app.post('/api/me', authLim, (q, r) => {
   const u = userByToken(q.body.token);
-  u ? r.json({ me: pub(u) }) : r.status(401).json({ error: 'oturum yok' });
+  u ? r.json({ me: mine(u) }) : r.status(401).json({ error: 'oturum yok' });
 });
 app.post('/api/logout', (q, r) => { delete db.sessions[sha(q.body.token || '')]; save(); r.json({ ok: true }); });
 
+/* ================= Şifre sıfırlama / e-posta değiştirme ================= */
+const chk = (key, code) => { const p = pending.get(key); if (!p || p.exp < Date.now()) return null; if (++p.tries > 5) { pending.delete(key); return null; } if (sha(String(code || '').trim()) !== p.code) return null; pending.delete(key); return p; };
+async function issue(key, to, extra) {
+  const o = pending.get(key); if (o && Date.now() - o.last < 60e3) return 'wait';
+  const code = String(crypto.randomInt(100000, 1000000));
+  pending.set(key, { ...extra, code: sha(code), exp: Date.now() + 10 * 60e3, tries: 0, last: Date.now() });
+  if (!(await sendMail(to, code))) { pending.delete(key); return 'fail'; }
+  return 'ok';
+}
+const ERR = { wait: 'Yeni kod için 1 dakika bekle.', fail: 'Kod gönderilemedi.' };
+const em = x => String(x || '').trim().toLowerCase();
+app.post('/api/forgot', authLim, async (q, r) => {
+  const email = em(q.body.email);
+  if (findEmail(email) && (await issue('rst:' + email, email, {})) === 'wait') return r.status(429).json({ error: ERR.wait });
+  r.json({ ok: true });
+});
+app.post('/api/reset', authLim, async (q, r) => {
+  const email = em(q.body.email), pw = String(q.body.password || '');
+  if (pw.length < 8 || pw.length > 72) return r.status(400).json({ error: 'Şifre en az 8 karakter olmalı.' });
+  const u = findEmail(email), p = u && chk('rst:' + email, q.body.code);
+  if (!p) return r.status(400).json({ error: 'Kod yanlış veya süresi dolmuş.' });
+  u.pass = await bcrypt.hash(pw, 10);
+  for (const k in db.sessions) if (db.sessions[k].uid === u.id) delete db.sessions[k];
+  save(); r.json({ ok: true });
+});
+app.post('/api/email/start', authLim, async (q, r) => {
+  const u = userByToken(q.body.token); if (!u) return r.status(401).json({ error: 'oturum yok' });
+  const ne = em(q.body.email);
+  if (!EMAIL_RE.test(ne)) return r.status(400).json({ error: 'Geçerli bir e-posta gir.' });
+  if (!(await bcrypt.compare(String(q.body.password || '').slice(0, 72), u.pass))) return r.status(401).json({ error: 'Şifre hatalı.' });
+  if (findEmail(ne)) return r.status(400).json({ error: 'Bu e-posta zaten kayıtlı.' });
+  const st = await issue('chg:' + u.id, ne, { ne });
+  st === 'ok' ? r.json({ ok: true }) : r.status(st === 'wait' ? 429 : 500).json({ error: ERR[st] });
+});
+app.post('/api/email/confirm', authLim, (q, r) => {
+  const u = userByToken(q.body.token); if (!u) return r.status(401).json({ error: 'oturum yok' });
+  const p = chk('chg:' + u.id, q.body.code);
+  if (!p || findEmail(p.ne)) return r.status(400).json({ error: 'Kod yanlış veya süresi dolmuş.' });
+  u.email = p.ne; save(); r.json({ me: mine(u) });
+});
+
 /* ================= Sunucu / sohbet / ses ================= */
+const BOT = text => ({ uid: 'bot', username: 'cool Bot', bot: true, av: 0, owner: false, text, time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }) });
+const welcomed = new Set();
 const MAX_VOICE = 4;
 const servers = {
   'ANA-ODA': {
-    id: 'ANA-ODA', name: 'Mentality Sunucusu', icon: 'M',
-    channels: [{ id: 'c-genel', name: 'genel', type: 'text' }, { id: 'v-genel', name: 'Genel', type: 'voice' }],
-    messages: { 'c-genel': [] }, voiceUsers: {}, members: {}
+    id: 'ANA-ODA', name: 'cool Topluluk', icon: 'C',
+    channels: [{ id: 'c-hosgeldin', name: 'hoş-geldin', type: 'text' }, { id: 'c-genel', name: 'genel', type: 'text' }, { id: 'v-genel', name: 'Genel', type: 'voice' }],
+    messages: { 'c-hosgeldin': [BOT('📜 Kurallar: küfür, hakaret ve nefret söylemi yok. Herkese saygılı ol, spam yapma, kişisel bilgi paylaşma. Kuralları kabul eden herkes #genel kanalında yazabilir.')], 'c-genel': [] }, voiceUsers: {}, members: {}
   }
 };
 const ack = f => (typeof f === 'function' ? f : () => {});
@@ -256,6 +302,12 @@ io.on('connection', socket => {
     sid = srv.id;
     socket.join(sid);
     srv.members[socket.id] = pub(U());
+    if (srv.id === 'ANA-ODA' && !welcomed.has(socket.uid)) {
+      welcomed.add(socket.uid);
+      const m = BOT(`Hoş geldin ${U().username}! 👋 cool Topluluk'a katıldın. Kuralları kabul edince sohbete yazabilirsin.`), L = srv.messages['c-hosgeldin'];
+      L.push(m); if (L.length > 60) L.splice(1, 1);
+      socket.to(sid).emit('new-message', { channelId: 'c-hosgeldin', msg: m });
+    }
     cb({ server: srv });
     io.to(sid).emit('update-members', srv.members);
     io.to(sid).emit('update-voice-users', srv.voiceUsers);
@@ -274,7 +326,7 @@ io.on('connection', socket => {
 
   socket.on('send-message', ({ channelId, text } = {}) => {
     const srv = S();
-    if (!srv || !srv.messages[channelId] || !text || !rl(socket, 'msg', 6, 4e3)) return;
+    if (!srv || !srv.messages[channelId] || !text || channelId === 'c-hosgeldin' || !U().rules || !rl(socket, 'msg', 6, 4e3)) return;
     const p = pub(U());
     const msg = {
       uid: p.id, username: p.username, owner: p.owner, av: p.av,
@@ -292,6 +344,8 @@ io.on('connection', socket => {
     const u = U(); d = d || {};
     const okImg = x => typeof x === 'string' && x.length <= 220000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
     if (d.bio !== undefined) u.bio = String(d.bio).slice(0, 190);
+    if (['online', 'idle', 'dnd', 'invisible'].includes(d.status)) u.status = d.status;
+    if (d.game !== undefined) u.game = String(d.game).slice(0, 40);
     for (const k of ['avatar', 'banner']) {
       if (d[k] === null) { u[k] = ''; u[k + 'V'] = 0; }
       else if (d[k] !== undefined) {
@@ -307,8 +361,10 @@ io.on('connection', socket => {
       io.to(sid).emit('update-members', srv.members);
       io.to(sid).emit('update-voice-users', srv.voiceUsers);
     }
-    cb({ me: p });
+    cb({ me: mine(u) });
   });
+
+  socket.on('accept-rules', (_, cb) => { U().rules = true; save(); ack(cb)({ ok: true }); });
 
   // Sadece sahibe (OWNER_EMAIL) açık: kayıtlı üyeler
   socket.on('admin-users', (_, cb) => {
