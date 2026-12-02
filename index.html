@@ -54,6 +54,24 @@ body.h-screen{height:100vh;height:100dvh}
 #left{max-width:92vw}
 #stage{max-height:60vh;max-height:60dvh}
 #settings{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+[data-uid]{-webkit-touch-callout:none}
+.fr-neon{box-shadow:0 0 0 2px #22d3ee,0 0 10px 2px #22d3ee}
+.fr-gold{box-shadow:0 0 0 2px #fbbf24,0 0 0 4px #92400e,0 0 10px #f59e0b}
+.fr-ice{box-shadow:0 0 0 2px #e0f2fe,0 0 12px 3px #38bdf8}
+.fr-sakura{box-shadow:0 0 0 2px #f9a8d4,0 0 0 4px #be185d,0 0 10px #f472b6}
+.fr-rgb{animation:rgbr 3s linear infinite}@keyframes rgbr{0%,100%{box-shadow:0 0 0 2px #f00,0 0 10px #f00}33%{box-shadow:0 0 0 2px #0f0,0 0 10px #0f0}66%{box-shadow:0 0 0 2px #00f,0 0 10px #00f}}
+.pl-aurora{background-image:linear-gradient(90deg,transparent 25%,rgba(34,211,238,.35),rgba(168,85,247,.55))}
+.pl-ember{background-image:linear-gradient(90deg,transparent 25%,rgba(239,68,68,.4),rgba(245,158,11,.6))}
+.pl-mono{background-image:linear-gradient(90deg,transparent 25%,rgba(0,0,0,.25),rgba(0,0,0,.65))}
+.pl-gold{background-image:linear-gradient(90deg,transparent 25%,rgba(251,191,36,.3),rgba(251,191,36,.65))}
+.fx-snow{background-image:radial-gradient(2px 2px at 20px 30px,#fff,transparent),radial-gradient(2px 2px at 60px 70px,#fff,transparent),radial-gradient(1.5px 1.5px at 110px 20px,#fff,transparent);background-size:140px 100px;animation:fall 4s linear infinite}
+@keyframes fall{to{background-position:0 100px}}
+.fx-stars{background-image:radial-gradient(2px 2px at 25px 25px,#fde68a,transparent),radial-gradient(2px 2px at 80px 60px,#fff,transparent),radial-gradient(1.5px 1.5px at 120px 15px,#fde68a,transparent);background-size:150px 90px;animation:twk 2s ease-in-out infinite alternate}
+@keyframes twk{from{opacity:.35}to{opacity:1}}
+.fx-aurora{background:linear-gradient(120deg,rgba(34,211,238,0),rgba(34,211,238,.35),rgba(168,85,247,.4),rgba(34,211,238,0));background-size:200% 100%;animation:slid 5s linear infinite}
+@keyframes slid{to{background-position:-200% 0}}
+.fx-fire{background:linear-gradient(to top,rgba(239,68,68,.6),rgba(245,158,11,.25) 35%,transparent 70%);animation:flk 1.2s ease-in-out infinite alternate}
+@keyframes flk{from{opacity:.5}to{opacity:1}}
 </style>
 </head>
 <body class="h-screen flex overflow-hidden select-none">
@@ -119,9 +137,10 @@ body.h-screen{height:100vh;height:100dvh}
 
 <!-- PROFİL KARTI -->
 <div id="profile-card" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
-  <div class="w-full max-w-xs rounded-xl overflow-hidden shadow-2xl fade" style="background:var(--bg-sidebar);color:var(--text-main)">
+  <div class="relative w-full max-w-xs rounded-xl overflow-hidden shadow-2xl fade" style="background:var(--bg-sidebar);color:var(--text-main)">
     <div id="pc-banner" class="h-24"></div>
-    <div class="px-4 pb-4">
+    <div id="pc-fx" class="absolute inset-0 pointer-events-none"></div>
+    <div id="pc-body" class="px-4 pb-4">
       <div id="pc-av" class="-mt-10 mb-2 rounded-full inline-block border-4" style="border-color:var(--bg-sidebar)"></div>
       <div id="pc-name" class="font-extrabold text-lg"></div>
       <div id="pc-bio" class="text-sm mt-2 break-words" style="color:var(--text-muted)"></div>
@@ -133,12 +152,14 @@ body.h-screen{height:100vh;height:100dvh}
   <div class="w-full max-w-sm rounded-xl shadow-2xl p-5 space-y-3 fade" style="background:var(--bg-sidebar);color:var(--text-main)">
     <h2 class="font-extrabold text-lg">Profilini düzenle</h2>
     <div id="pe-banner" class="h-20 rounded"></div>
-    <div class="flex items-center gap-2 text-xs font-semibold">
+    <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
       <div id="pe-av"></div>
       <label class="ibtn cursor-pointer px-2 py-1.5 rounded border border-gray-500/40">Avatar<input type="file" accept="image/*" class="hidden" onchange="pickImg(this,'avatar')"></label>
       <button onclick="peClear('avatar')" class="ibtn px-2 py-1.5 rounded border border-gray-500/40">Kaldır</button>
       <label class="ibtn cursor-pointer px-2 py-1.5 rounded border border-gray-500/40">Banner<input type="file" accept="image/*" class="hidden" onchange="pickImg(this,'banner')"></label>
       <button onclick="peClear('banner')" class="ibtn px-2 py-1.5 rounded border border-gray-500/40">Kaldır</button>
+      <label class="ibtn cursor-pointer px-2 py-1.5 rounded border border-gray-500/40">Duvar kağıdı<input type="file" accept="image/*" class="hidden" onchange="pickImg(this,'wall')"></label>
+      <button onclick="peClear('wall')" class="ibtn px-2 py-1.5 rounded border border-gray-500/40">Kaldır</button>
     </div>
     <textarea id="pe-bio" maxlength="190" rows="3" placeholder="Hakkımda" class="select-text w-full p-2 rounded outline-none text-sm" style="background:var(--bg-input);color:var(--text-main)"></textarea>
     <div class="flex gap-2">
@@ -159,6 +180,7 @@ body.h-screen{height:100vh;height:100dvh}
   </div>
 </div>
 
+<div id="ctx" class="hidden fixed z-[70] rounded-lg shadow-2xl py-1 text-sm min-w-[200px]" style="background:var(--bg-user);color:var(--text-main)"></div>
 <!-- KURALLAR -->
 <div id="rules-modal" class="hidden fixed inset-0 bg-black/80 z-[56] flex items-center justify-center p-4"><div class="w-full max-w-sm rounded-xl p-5 space-y-3 fade" style="background:var(--bg-sidebar);color:var(--text-main)">
   <h2 class="font-extrabold text-lg">📜 cool Topluluk Kuralları</h2>
@@ -362,9 +384,9 @@ const prof = {};
 const api = (p, b) => { const w = setTimeout(() => authErr('Sunucu uyanıyor, 30 sn kadar sürebilir…'), 4000); return fetch('/api/' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json()).catch(() => ({ error: 'Sunucuya ulaşılamadı.' })).finally(() => clearTimeout(w)); };
 const avUrl = (id, v, k) => `/u/${id}/${k || 'avatar'}?v=${v}`;
 function avatarHTML(p, cls) {
-  const c = cls || 'w-8 h-8 text-xs', n = p.username || '?';
-  return p.av ? `<img src="${avUrl(p.id, p.av)}" class="${c} rounded-full object-cover shrink-0" alt="">`
-    : `<div class="${c} rounded-full bg-[#5865f2] text-white flex items-center justify-center font-bold shrink-0">${esc(n[0].toUpperCase())}</div>`;
+  const c = cls || 'w-8 h-8 text-xs', n = p.username || '?', fr = p.eq && p.eq.frame ? ' fr-' + String(p.eq.frame).replace(/[^a-z0-9]/g, '') : '';
+  return p.av ? `<img src="${avUrl(p.id, p.av)}" class="${c} rounded-full object-cover shrink-0${fr}" alt="">`
+    : `<div class="${c} rounded-full bg-[#5865f2] text-white flex items-center justify-center font-bold shrink-0${fr}">${esc(n[0].toUpperCase())}</div>`;
 }
 const OWN_ST = 'background:linear-gradient(90deg,#f59e0b,#ef4444,#a855f7);color:#fff;box-shadow:0 0 8px rgba(245,158,11,.55)';
 const TAG = p => p.owner ? `<span class="ml-1 text-[9px] font-extrabold px-1.5 py-[1px] rounded align-middle" style="${OWN_ST}">👑 SAHİP</span>` : '';
@@ -418,7 +440,7 @@ function enterApp() {
     $('login-modal').classList.add('hidden'); updateMeUI(); SFX.join(); if (!ME.rules) $('rules-modal').classList.remove('hidden');
   });
 }
-function updateMeUI() { me = ME.username; $('my-name').innerHTML = esc(ME.username) + OWN(ME); $('my-avatar').innerHTML = avatarHTML(ME); $('my-st').textContent = ME.game ? '🎮 ' + ME.game : L(ST_LBL[ME.status || 'online']); }
+function updateMeUI() { me = ME.username; $('my-name').innerHTML = esc(ME.username) + OWN(ME); $('my-avatar').innerHTML = avatarHTML(ME); $('my-st').textContent = ME.game ? '🎮 ' + ME.game : L(ST_LBL[ME.status || 'online']); applyWall(); }
 function logout() { api('logout', { token: TOK }); try { localStorage.removeItem('cool-token'); } catch (e) {} location.reload(); }
 let firstC = true;
 socket.on('connect', () => { if (!firstC) location.reload(); firstC = false; });
@@ -453,17 +475,17 @@ function peRender() {
   $('pe-av').innerHTML = a ? `<img src="${a}" class="w-14 h-14 rounded-full object-cover">` : avatarHTML({ username: ME.username }, 'w-14 h-14 text-xl');
 }
 function openProfileEdit() {
-  pe.avatar = undefined; pe.banner = undefined; $('pe-bio').value = ME.bio || ''; peRender();
+  pe.avatar = undefined; pe.banner = undefined; pe.wall = undefined; $('pe-bio').value = ME.bio || ''; peRender();
   $('pe-admin').classList.toggle('hidden', !ME.owner); $('profile-edit').classList.remove('hidden');
 }
 async function pickImg(inp, k) {
   const f = inp.files[0]; inp.value = ''; if (!f) return;
-  try { pe[k] = await readImg(f, k === 'avatar' ? 256 : 600, k === 'avatar' ? 256 : 200, k === 'avatar' ? .85 : .8); peRender(); }
+  try { pe[k] = await readImg(f, ...{ avatar: [256, 256, .85], banner: [600, 200, .8], wall: [900, 500, .65] }[k]); peRender(); }
   catch (e) { toast('Görsel okunamadı.'); }
 }
 function peClear(k) { pe[k] = null; peRender(); }
 function saveProfile() {
-  socket.emit('update-profile', { bio: $('pe-bio').value, avatar: pe.avatar, banner: pe.banner }, r => {
+  socket.emit('update-profile', { bio: $('pe-bio').value, avatar: pe.avatar, banner: pe.banner, wall: pe.wall }, r => {
     if (!r || r.error) return toast((r && r.error) || 'Kaydedilemedi.');
     ME = r.me; updateMeUI(); $('profile-edit').classList.add('hidden'); toast('Profil güncellendi');
   });
@@ -474,6 +496,9 @@ function showProfile(id) {
   $('pc-av').innerHTML = avatarHTML(p, 'w-20 h-20 text-3xl');
   $('pc-name').innerHTML = esc(p.username) + OWN(p);
   $('pc-bio').style.whiteSpace = 'pre-line'; $('pc-bio').textContent = (p.game ? '🎮 ' + p.game + ' oynuyor\n' : '') + (p.bio || '');
+  $('pc-body').style.background = p.wl ? `linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.6)),url("${avUrl(p.id, p.wl, 'wall')}") center/cover` : '';
+  $('pc-body').style.color = p.wl ? '#fff' : ''; $('pc-bio').style.color = p.wl ? '#ddd' : 'var(--text-muted)';
+  $('pc-fx').className = 'absolute inset-0 pointer-events-none' + (p.eq && p.eq.effect ? ' fx-' + String(p.eq.effect).replace(/[^a-z0-9]/g, '') : '');
   $('profile-card').classList.remove('hidden');
 }
 function openAdmin() {
@@ -539,7 +564,7 @@ function renderChannels() {
   $('voice-channels-list').innerHTML = srv.channels.filter(c => c.type === 'voice').map(c => {
     const users = Object.entries(voiceUsers).filter(([, u]) => u.channelId === c.id);
     return `<div><button class="ch ${voiceCh === c.id ? 'active' : ''}" onclick="joinVoice('${c.id}')"><span class="opacity-70">🔊</span><span class="truncate">${esc(c.name)}</span></button>` +
-      users.map(([id, u]) => `<div class="flex items-center gap-2 pl-7 pr-2 py-1 text-xs fade" style="color:var(--text-muted)">
+      users.map(([id, u]) => `<div data-uid="${esc(u.id)}" data-sock="${esc(id)}" class="flex items-center gap-2 pl-7 pr-2 py-1 text-xs fade" style="color:var(--text-muted)">
         <div data-sp="${esc(id)}" class="w-6 h-6 rounded-full shrink-0 ${u.isSharing ? 'ring-2 ring-red-500' : ''}">${avatarHTML(u, 'w-6 h-6 text-[10px]')}</div>
         <span class="truncate flex-1">${esc(u.username)}${u.owner ? ' 👑' : ''}</span>
         ${u.isSharing ? '<span class="bg-red-600 text-white text-[9px] font-bold px-1 rounded live-dot">CANLI</span>' : ''}
@@ -551,8 +576,8 @@ function renderChannels() {
 }
 function selectText(id) { activeText = id; renderChannels(); renderMessages(); closeDrawers(); }
 function msgHTML(m) {
-  if (!prof[m.uid]) prof[m.uid] = { id: m.uid, username: m.username, owner: m.owner, av: m.av, bn: 0, bio: '' };
-  return `<div class="msg flex gap-3 px-2 py-1.5 rounded fade"><div onclick="showProfile('${esc(m.uid)}')" class="cursor-pointer">${avatarHTML({ id: m.uid, username: m.username, av: m.av }, 'w-10 h-10 text-base')}</div>
+  if (!prof[m.uid]) prof[m.uid] = { id: m.uid, username: m.username, owner: m.owner, av: m.av, bn: m.bn || 0, wl: m.wl || 0, eq: m.eq, bio: '' };
+  return `<div class="msg flex gap-3 px-2 py-1.5 rounded fade"><div onclick="showProfile('${esc(m.uid)}')" class="cursor-pointer">${avatarHTML({ id: m.uid, username: m.username, av: m.av, eq: m.eq }, 'w-10 h-10 text-base')}</div>
   <div class="min-w-0"><div><span class="font-bold text-sm">${esc(m.username)}</span>${m.bot ? '<span class="ml-1 text-[9px] font-extrabold bg-[#5865f2] text-white px-1 py-[1px] rounded align-middle">BOT</span>' : TAG(m)} <span class="text-[11px]" style="color:var(--text-muted)">${esc(m.time)}</span></div><div class="text-sm break-words">${esc(m.text)}</div></div></div>`;
 }
 function renderMessages() {
@@ -584,7 +609,7 @@ function renderMembers() {
   const arr = Object.values(members);
   arr.forEach(p => (prof[p.id] = p));
   $('members-title').textContent = `Çevrimiçi — ${arr.length}`;
-  $('members-list').innerHTML = arr.map(m => `<div onclick="showProfile('${esc(m.id)}')" class="flex items-center gap-2 p-1.5 rounded hover:bg-black/10 transition cursor-pointer">
+  $('members-list').innerHTML = arr.map(m => `<div data-uid="${esc(m.id)}" onclick="showProfile('${esc(m.id)}')" class="flex items-center gap-2 p-1.5 rounded hover:bg-black/10 transition cursor-pointer${m.eq && m.eq.plate ? ' pl-' + String(m.eq.plate).replace(/[^a-z0-9]/g, '') : ''}">
     <div class="relative">${avatarHTML(m)}<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 ${DOT[m.st] || DOT.online} rounded-full border-2" style="border-color:var(--bg-sidebar)"></span></div>
     <div class="min-w-0"><div class="text-sm font-medium truncate">${esc(m.username)}</div>${OWN(m)}${m.game ? `<div class="text-[11px] truncate" style="color:var(--text-muted)">🎮 ${esc(m.game)} oynuyor</div>` : ''}</div></div>`).join('');
 }
@@ -802,7 +827,7 @@ function toggleDeaf() {
   deaf ? SFX.mute() : SFX.unmute();
   applyMic(); applyDeaf(); updateAudioUI(); emitState();
 }
-function applyDeaf() { for (const k in els) if (els[k].media) els[k].media.muted = deaf || els[k].local; }
+function applyDeaf() { for (const k in els) if (els[k].media) els[k].media.muted = deaf || els[k].local || localMuted.has(els[k].peer); }
 
 /* ---------- Ekran paylaşımı ---------- */
 async function toggleShare() {
@@ -935,19 +960,19 @@ function renderStreams() {
     const sid = voiceUsers[id] && voiceUsers[id].streamId;
     remote[id].forEach(st => {
       if (st.id === sid && st.getVideoTracks().length) {
-        add('v' + st.id, () => makeTile(st, (voiceUsers[id] || {}).username || 'Yayın', false));
+        add('v' + st.id, () => Object.assign(makeTile(st, (voiceUsers[id] || {}).username || 'Yayın', false), { peer: id }));
       } else if (st.id !== sid) {
         add('a' + st.id, () => {
           const a = document.createElement('audio');
           a.autoplay = true; a.srcObject = st; a.muted = deaf;
           a.play().catch(() => {});
-          return { node: a, media: a, local: false, tile: false };
+          return { node: a, media: a, local: false, tile: false, peer: id };
         });
       }
     });
   }
   for (const k in els) if (!live.has(k)) { els[k].node.remove(); delete els[k]; }
-  $('stage').classList.toggle('hidden', !$('stage').children.length); applySink();
+  $('stage').classList.toggle('hidden', !$('stage').children.length); applySink(); applyDeaf();
 }
 
 /* ---------- Ayarlar ---------- */
@@ -959,7 +984,7 @@ const SB = 'ibtn px-3 py-2 rounded text-sm font-semibold border border-gray-500/
 const sin = (id, ph, t) => `<input id="${id}" type="${t || 'text'}" placeholder="${ph}" class="select-text w-full p-2.5 rounded outline-none text-sm" ${SS}>`;
 function openSettings(tab) {
   tab = tab || 'Hesabım';
-  $('st-tabs').innerHTML = ['Hesabım', 'Durum', 'Ses ve Görüntü', 'Dil'].map(t => `<button onclick="openSettings('${t}')" class="ch whitespace-nowrap ${t === tab ? 'active' : ''}">${L(t)}</button>`).join('');
+  $('st-tabs').innerHTML = ['Hesabım', 'Durum', 'Mağaza', 'Ses ve Görüntü', 'Dil'].map(t => `<button onclick="openSettings('${t}')" class="ch whitespace-nowrap ${t === tab ? 'active' : ''}">${L(t)}</button>`).join('');
   let b = `<h2 class="text-xl font-extrabold">${L(tab)}</h2>`;
   if (tab === 'Hesabım') b += `<div class="flex items-center gap-3">${avatarHTML(ME, 'w-14 h-14 text-xl')}<div><div class="font-bold">${esc(ME.username)}</div><div class="text-xs" style="color:var(--text-muted)">${esc(ME.email || '')}</div></div></div>
     <button class="${SB}" onclick="closeSettings();openProfileEdit()">${L('Profili düzenle')}</button>
@@ -972,6 +997,7 @@ function openSettings(tab) {
     `<div class="space-y-2"><h3 class="font-bold text-sm">${L('Şu an oynadığın oyun')}</h3>${sin('game-in', 'Örn: Valorant')}<button class="${SB}" onclick="saveStatus(ME.status||'online')">${L('Kaydet')}</button><p class="text-xs" style="color:var(--text-muted)">Tarayıcı oynadığın oyunu otomatik algılayamaz; buraya yazdığın oyun üyelere görünür.</p></div>`;
   else if (tab === 'Ses ve Görüntü') b += `<div class="space-y-2"><label class="text-sm font-bold">${L('Mikrofon')}</label><select id="sel-mic" class="w-full p-2.5 rounded text-sm" ${SS}></select></div>
     <div id="spk-box" class="space-y-2"><label class="text-sm font-bold">${L('Hoparlör')}</label><select id="sel-spk" class="w-full p-2.5 rounded text-sm" ${SS}></select></div><p id="dev-note" class="text-xs" style="color:var(--text-muted)"></p>`;
+  else if (tab === 'Mağaza') b += shopHTML();
   else b += `<div class="flex gap-2"><button class="${SB}" onclick="setLang('tr')">Türkçe</button><button class="${SB}" onclick="setLang('en')">English</button></div><button class="${SB}" onclick="toggleTheme()">${$('theme-btn').textContent}</button>`;
   $('st-body').innerHTML = b; $('settings').classList.remove('hidden');
   if (tab === 'Durum') $('game-in').value = ME.game || '';
@@ -1010,6 +1036,60 @@ async function setMic(id) {
 }
 function applySink() { if (!SINK_ID) return; for (const k in els) { const m = els[k].media; if (m && m.setSinkId) m.setSinkId(SINK_ID).catch(() => {}); } }
 function setSink(id) { SINK_ID = id; try { localStorage.setItem('cool-sink', id); } catch (e) {} applySink(); }
+
+/* ---------- Mağaza (çerçeve / isim plakası / profil efekti) ---------- */
+const SHOP = { frame: [['neon', 'Neon', 29], ['gold', 'Altın', 39], ['ice', 'Buz', 29], ['rgb', 'RGB', 49], ['sakura', 'Sakura', 29]], plate: [['aurora', 'Aurora', 49], ['ember', 'Köz', 49], ['mono', 'Gece', 39], ['gold', 'Altın', 59]], effect: [['snow', 'Kar', 59], ['stars', 'Yıldız', 59], ['aurora', 'Aurora', 79], ['fire', 'Ateş', 79]] };
+function shopHTML() {
+  const own = ME.own || [], eq = ME.eq || {};
+  const pv = {
+    frame: id => avatarHTML({ id: ME.id, username: ME.username, av: ME.av, eq: { frame: id } }, 'w-12 h-12 text-lg'),
+    plate: id => `<div class="pl-${id} w-full rounded px-3 py-2 text-xs font-bold" style="background-color:var(--bg-input)">${esc(ME.username)}</div>`,
+    effect: id => `<div class="relative h-16 w-full rounded overflow-hidden" style="background:#1e1f22"><div class="absolute inset-0 fx-${id}"></div></div>`
+  };
+  const T = { frame: 'Profil çerçevesi', plate: 'İsim plakası', effect: 'Profil efekti' };
+  return Object.keys(SHOP).map(c => `<h3 class="font-bold text-sm pt-2">${T[c]}</h3><div class="grid grid-cols-2 gap-2">` + SHOP[c].map(([id, n, pr]) => {
+    const has = own.includes(c + ':' + id), on = eq[c] === id;
+    return `<div class="p-2 rounded border border-gray-500/30 space-y-2"><div class="flex justify-center">${pv[c](id)}</div><div class="text-xs font-bold">${n}</div>` +
+      (has ? `<button class="${SB} w-full ${on ? 'ring-2 ring-[#5865f2]' : ''}" onclick="equip('${c}',${on ? 'null' : `'${id}'`})">${on ? 'Çıkar' : 'Tak'}</button>`
+           : `<button class="${SB} w-full" onclick="toast('Ödeme sistemi yakında 🔒')">🔒 ₺${pr}</button>`) + '</div>';
+  }).join('') + '</div>').join('');
+}
+function equip(cat, id) { socket.emit('equip', { cat, id }, r => { if (!r || r.error) return toast((r && r.error) || 'Olmadı.'); ME = r.me; updateMeUI(); openSettings('Mağaza'); }); }
+
+/* ---------- Sağ tık / basılı tut menüsü + moderasyon ---------- */
+const localMuted = new Set();
+const isAdm = () => ME && (ME.owner || (srv && srv.ownerId === ME.id));
+const hideCtx = () => $('ctx').classList.add('hidden');
+let lp, lpFired = false;
+function openCtx(el, x, y) {
+  const uid = el.dataset.uid, sock = el.dataset.sock, isMe = uid === ME.id;
+  const B = (t, f) => `<button class="block w-full text-left px-3 py-2 hover:bg-[#5865f2] hover:text-white" onclick="hideCtx();${f}">${t}</button>`;
+  let h = B('👤 Profili gör', `showProfile('${uid}')`);
+  if (sock && !isMe) h += B(localMuted.has(sock) ? '🔊 Sesini aç (bende)' : '🔇 Sustur (sadece bende)', `ctxMute('${sock}')`);
+  if (!isMe && isAdm()) {
+    if (sock) h += B('🤐 Herkes için sustur', `modAct('${uid}','mute')`);
+    h += B('👢 Sunucudan at', `modAct('${uid}','kick')`) + B('⛔ Yasakla', `confirm('Yasaklansın mı?')&&modAct('${uid}','ban')`);
+  }
+  const c = $('ctx'); c.innerHTML = h; c.classList.remove('hidden');
+  c.style.left = Math.max(4, Math.min(x, innerWidth - c.offsetWidth - 4)) + 'px';
+  c.style.top = Math.max(4, Math.min(y, innerHeight - c.offsetHeight - 4)) + 'px';
+}
+function ctxMute(sock) { localMuted.has(sock) ? localMuted.delete(sock) : localMuted.add(sock); applyDeaf(); toast(localMuted.has(sock) ? 'Susturuldu (sadece sende)' : 'Ses açıldı'); }
+const modAct = (uid, act) => socket.emit('mod', { uid, act }, r => toast((r && r.error) || 'Tamam'));
+document.addEventListener('contextmenu', e => { const t = e.target.closest('[data-uid]'); if (t && ME) { e.preventDefault(); openCtx(t, e.clientX, e.clientY); } });
+document.addEventListener('touchstart', e => {
+  lpFired = false; const t = e.target.closest('[data-uid]'); if (!t || !ME) return; const p = e.touches[0];
+  lp = setTimeout(() => { lpFired = true; navigator.vibrate && navigator.vibrate(30); openCtx(t, p.clientX, p.clientY); }, 500);
+}, { passive: true });
+['touchend', 'touchmove', 'touchcancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(lp), { passive: true }));
+document.addEventListener('click', e => { if (lpFired) { lpFired = false; e.stopPropagation(); e.preventDefault(); return; } if (!e.target.closest('#ctx')) hideCtx(); }, true);
+socket.on('kicked', d => { toast(d && d.ban ? 'Bu sunucudan yasaklandın.' : 'Sunucudan atıldın.'); setTimeout(() => location.reload(), 1500); });
+socket.on('force-mute', () => { muted = true; applyMic(); updateAudioUI(); emitState(); toast('Bir yönetici seni susturdu.'); });
+function applyWall() {
+  const m = $('messages'), w = ME && ME.wl;
+  m.style.background = w ? `linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),url("${avUrl(ME.id, ME.wl, 'wall')}") center/cover` : '';
+  m.style.color = w ? '#fff' : '';
+}
 
 /* ---------- Tema & çekmeceler ---------- */
 function toggleTheme() {

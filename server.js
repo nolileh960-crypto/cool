@@ -45,8 +45,11 @@ const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const findEmail = e => Object.values(db.users).find(u => u.email === e);
 const nameTaken = n => Object.values(db.users).some(u => u.username.toLowerCase() === n.toLowerCase());
 // Herkese açık profil (e-posta/şifre ASLA burada yok)
-const pub = u => ({ id: u.id, username: u.username, bio: u.bio || '', av: u.avatar ? u.avatarV : 0, bn: u.banner ? u.bannerV : 0, owner: !!OWNER && u.email === OWNER, st: u.status === 'invisible' ? 'offline' : (u.status || 'online'), game: u.game || '' });
-const mine = u => ({ ...pub(u), email: u.email, rules: !!u.rules, status: u.status || 'online' });
+const pub = u => ({ id: u.id, username: u.username, bio: u.bio || '', av: u.avatar ? u.avatarV : 0, bn: u.banner ? u.bannerV : 0, owner: !!OWNER && u.email === OWNER, st: u.status === 'invisible' ? 'offline' : (u.status || 'online'), game: u.game || '', wl: u.wall ? u.wallV : 0, eq: u.eq || {} });
+// Mağaza öğeleri (kozmetik). Sahip hepsine ücretsiz sahip. Satın alma bağlanınca u.own'a eklenecek.
+const SHOP = { frame: ['neon', 'gold', 'ice', 'rgb', 'sakura'], plate: ['aurora', 'ember', 'mono', 'gold'], effect: ['snow', 'stars', 'aurora', 'fire'] };
+const ALL_ITEMS = Object.entries(SHOP).flatMap(([c, a]) => a.map(i => c + ':' + i));
+const mine = u => ({ ...pub(u), email: u.email, rules: !!u.rules, status: u.status || 'online', own: pub(u).owner ? ALL_ITEMS : (u.own || []) });
 function newSession(uid) {
   const tok = crypto.randomBytes(32).toString('hex');
   db.sessions[sha(tok)] = { uid, exp: Date.now() + 30 * 864e5 };
@@ -92,7 +95,7 @@ app.get('/sitemap.xml', (q, r) => r.type('application/xml').send(`<?xml version=
 // Avatar / banner görselleri
 app.get('/u/:id/:k', (req, res) => {
   const u = db.users[req.params.id], k = req.params.k;
-  if (!u || (k !== 'avatar' && k !== 'banner') || !u[k]) return res.sendStatus(404);
+  if (!u || (k !== 'avatar' && k !== 'banner' && k !== 'wall') || !u[k]) return res.sendStatus(404);
   const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(u[k]);
   if (!m) return res.sendStatus(404);
   res.set({ 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
@@ -284,7 +287,7 @@ io.on('connection', socket => {
     const messages = {};
     channels.filter(c => c.type === 'text').forEach(c => (messages[c.id] = []));
     const name = String(serverName || '').trim().slice(0, 32) || `${U().username} Sunucusu`;
-    servers[code] = { id: code, name, icon: name[0].toUpperCase(), channels, messages, voiceUsers: {}, members: {} };
+    servers[code] = { id: code, name, icon: name[0].toUpperCase(), ownerId: socket.uid, channels, messages, voiceUsers: {}, members: {} };
     cb(servers[code]);
   });
 
@@ -293,6 +296,7 @@ io.on('connection', socket => {
     if (!rl(socket, 'js', 12, 60e3)) return cb({ error: 'Çok hızlı. Biraz bekle.' });
     const srv = servers[String(serverId || '').toUpperCase()];
     if (!srv) return cb({ error: 'Sunucu bulunamadı! Davet kodunu kontrol et.' });
+    if (db.bans && db.bans[srv.id + ':' + socket.uid]) return cb({ error: 'Bu sunucudan yasaklandın.' });
     if (sid && servers[sid]) {
       leaveVoiceInternal();
       delete servers[sid].members[socket.id];
@@ -329,7 +333,7 @@ io.on('connection', socket => {
     if (!srv || !srv.messages[channelId] || !text || channelId === 'c-hosgeldin' || !U().rules || !rl(socket, 'msg', 6, 4e3)) return;
     const p = pub(U());
     const msg = {
-      uid: p.id, username: p.username, owner: p.owner, av: p.av,
+      uid: p.id, username: p.username, owner: p.owner, av: p.av, bn: p.bn, wl: p.wl, eq: p.eq,
       text: String(text).slice(0, 1000),
       time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' })
     };
@@ -346,7 +350,7 @@ io.on('connection', socket => {
     if (d.bio !== undefined) u.bio = String(d.bio).slice(0, 190);
     if (['online', 'idle', 'dnd', 'invisible'].includes(d.status)) u.status = d.status;
     if (d.game !== undefined) u.game = String(d.game).slice(0, 40);
-    for (const k of ['avatar', 'banner']) {
+    for (const k of ['avatar', 'banner', 'wall']) {
       if (d[k] === null) { u[k] = ''; u[k + 'V'] = 0; }
       else if (d[k] !== undefined) {
         if (!okImg(d[k])) return cb({ error: 'Geçersiz görsel.' });
@@ -364,6 +368,35 @@ io.on('connection', socket => {
     cb({ me: mine(u) });
   });
 
+  socket.on('equip', ({ cat, id } = {}, cb) => {
+    cb = ack(cb); const u = U();
+    if (!SHOP[cat] || !(id === null || SHOP[cat].includes(id))) return cb({ error: 'Geçersiz öğe.' });
+    if (id && !mine(u).own.includes(cat + ':' + id)) return cb({ error: 'Bu öğe sende yok.' });
+    u.eq = u.eq || {}; if (id) u.eq[cat] = id; else delete u.eq[cat];
+    save();
+    const p = pub(u), srv = S();
+    if (srv) {
+      srv.members[socket.id] = p;
+      if (srv.voiceUsers[socket.id]) Object.assign(srv.voiceUsers[socket.id], p);
+      io.to(sid).emit('update-members', srv.members); io.to(sid).emit('update-voice-users', srv.voiceUsers);
+    }
+    cb({ me: mine(u) });
+  });
+
+  // Moderasyon: sunucu sahibi (veya cool sahibi) at / yasakla / sustur
+  socket.on('mod', ({ uid, act } = {}, cb) => {
+    cb = ack(cb); const srv = S();
+    if (!srv || !rl(socket, 'mod', 10, 60e3)) return cb({ error: 'Biraz yavaş ol.' });
+    if (!(pub(U()).owner || srv.ownerId === socket.uid)) return cb({ error: 'Yetkin yok.' });
+    const tu = db.users[uid];
+    if (!tu || uid === socket.uid || pub(tu).owner || uid === srv.ownerId) return cb({ error: 'Bu kişiye işlem yapılamaz.' });
+    const ent = Object.entries(srv.members).find(([, m]) => m.id === uid), t = ent && io.sockets.sockets.get(ent[0]);
+    if (act === 'mute') { if (t) t.emit('force-mute'); return cb({ ok: true }); }
+    if (act === 'ban') { db.bans = db.bans || {}; db.bans[srv.id + ':' + uid] = 1; save(); }
+    else if (act !== 'kick') return cb({ error: 'Geçersiz işlem.' });
+    if (t) { t.emit('kicked', { ban: act === 'ban' }); t.disconnect(true); }
+    cb({ ok: true });
+  });
   socket.on('accept-rules', (_, cb) => { U().rules = true; save(); ack(cb)({ ok: true }); });
 
   // Sadece sahibe (OWNER_EMAIL) açık: kayıtlı üyeler
