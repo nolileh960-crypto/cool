@@ -37,11 +37,43 @@ let saveT;
 const save = () => {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
+    if (RURL) return void flushRemote();
     try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); }
     catch (e) { console.error('Kayıt hatası'); }
   }, 500);
 };
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+
+/* ===== Kalıcı kayıt (Upstash Redis, ücretsiz). Env yoksa eski dosya yöntemi kullanılır ===== */
+const RURL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, ''), RTOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const rpipe = async cmds => {
+  const r = await fetch(RURL + '/pipeline', { method: 'POST', headers: { Authorization: 'Bearer ' + RTOK, 'Content-Type': 'application/json' }, body: JSON.stringify(cmds) });
+  if (!r.ok) throw new Error('redis ' + r.status);
+  return r.json();
+};
+const lastSaved = {};
+async function loadDB() {
+  if (!RURL) return;
+  try {
+    const [k] = await rpipe([['KEYS', 'user:*']]), ks = k.result || [];
+    if (ks.length) { const [m] = await rpipe([['MGET', ...ks]]); m.result.forEach((v, i) => { if (v) { const u = JSON.parse(v); db.users[u.id] = u; lastSaved[ks[i]] = v; } }); }
+    const [s, b] = await rpipe([['GET', 'sessions'], ['GET', 'bans']]);
+    if (s.result) { db.sessions = JSON.parse(s.result); lastSaved.sessions = s.result; }
+    if (b.result) { db.bans = JSON.parse(b.result); lastSaved.bans = b.result; }
+    console.log('Kayıtlar yüklendi:', Object.keys(db.users).length, 'kullanıcı');
+  } catch (e) { console.error('Redis yükleme hatası:', e.message); }
+}
+async function flushRemote() {
+  const cmds = [], put = (k, v) => { if (lastSaved[k] !== v) { cmds.push(['SET', k, v]); lastSaved[k] = v; } };
+  for (const id in db.users) put('user:' + id, JSON.stringify(db.users[id]));
+  put('sessions', JSON.stringify(db.sessions)); put('bans', JSON.stringify(db.bans || {}));
+  try {
+    let batch = [], sz = 0;
+    for (const c of cmds) { if (batch.length && sz + c[2].length > 8e5) { await rpipe(batch); batch = []; sz = 0; } batch.push(c); sz += c[2].length; }
+    if (batch.length) await rpipe(batch);
+  } catch (e) { console.error('Redis kayıt hatası:', e.message); cmds.forEach(c => delete lastSaved[c[1]]); }
+}
+process.on('SIGTERM', async () => { if (RURL) await flushRemote(); process.exit(0); });
 const findEmail = e => Object.values(db.users).find(u => u.email === e);
 const nameTaken = n => Object.values(db.users).some(u => u.username.toLowerCase() === n.toLowerCase());
 // Herkese açık profil (e-posta/şifre ASLA burada yok)
@@ -50,9 +82,9 @@ const pub = u => ({ id: u.id, username: u.username, bio: u.bio || '', av: u.avat
 const SHOP = { frame: ['neon', 'gold', 'ice', 'rgb', 'sakura'], plate: ['aurora', 'ember', 'mono', 'gold'], effect: ['snow', 'stars', 'aurora', 'fire'] };
 const ALL_ITEMS = Object.entries(SHOP).flatMap(([c, a]) => a.map(i => c + ':' + i));
 const mine = u => ({ ...pub(u), email: u.email, rules: !!u.rules, status: u.status || 'online', own: pub(u).owner ? ALL_ITEMS : (u.own || []) });
-function newSession(uid) {
+function newSession(uid, rem = true) {
   const tok = crypto.randomBytes(32).toString('hex');
-  db.sessions[sha(tok)] = { uid, exp: Date.now() + 30 * 864e5 };
+  db.sessions[sha(tok)] = { uid, exp: Date.now() + (rem ? 180 : 1) * 864e5 };
   save(); return tok;
 }
 function userByToken(tok) {
@@ -177,7 +209,7 @@ app.post('/api/login', authLim, async (q, r) => {
     const u = findEmail(email);
     const ok = await bcrypt.compare(String(q.body.password || '').slice(0, 72), u ? u.pass : DUMMY);
     if (!u || !ok) return r.status(401).json({ error: 'E-posta veya şifre hatalı.' });
-    r.json({ token: newSession(u.id), me: mine(u) });
+    r.json({ token: newSession(u.id, q.body.remember !== false), me: mine(u) });
   } catch (e) { r.status(500).json({ error: 'Sunucu hatası.' }); }
 });
 app.post('/api/me', authLim, (q, r) => {
@@ -448,4 +480,4 @@ io.on('connection', socket => {
 
 process.on('unhandledRejection', e => console.error('Hata:', e && e.message));
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`));
+loadDB().then(() => server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`)));

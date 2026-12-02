@@ -89,6 +89,7 @@ body.h-screen{height:100vh;height:100dvh}
       <input id="f-email" type="email" autocomplete="email" placeholder="E-posta" class="select-text w-full p-2.5 rounded bg-[#1e1f22] text-white outline-none focus:ring-2 focus:ring-[#5865f2] text-sm">
       <input id="f-user-in" type="text" maxlength="24" placeholder="Kullanıcı adı" class="hidden select-text w-full p-2.5 rounded bg-[#1e1f22] text-white outline-none focus:ring-2 focus:ring-[#5865f2] text-sm">
       <input id="f-pass" type="password" autocomplete="current-password" placeholder="Şifre (en az 8 karakter)" class="select-text w-full p-2.5 rounded bg-[#1e1f22] text-white outline-none focus:ring-2 focus:ring-[#5865f2] text-sm">
+      <label class="flex items-center gap-2 text-xs text-gray-300"><input id="f-remember" type="checkbox" checked class="accent-[#5865f2]"> Beni hatırla</label>
       <div id="ts-box" class="hidden"></div>
       <button id="auth-go" onclick="authGo()" class="w-full bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 py-2.5 rounded font-semibold text-sm transition">Giriş yap</button>
       <button onclick="forgotGo()" class="text-xs text-gray-400 hover:text-white underline">Şifremi unuttum</button>
@@ -408,7 +409,7 @@ function mountTS() {
 }
 async function authGo() {
   const email = $('f-email').value.trim(), pw = $('f-pass').value; authErr('');
-  if (mode === 'login') { const r = await api('login', { email, password: pw }); return r.error ? authErr(r.error) : startSession(r); }
+  if (mode === 'login') { const r = await api('login', { email, password: pw, remember: $('f-remember').checked }); return r.error ? authErr(r.error) : startSession(r); }
   if (CFG.turnstile && !tsToken) return authErr('Önce robot doğrulamasını tamamla.');
   const r = await api('register', { email, password: pw, username: $('f-user-in').value.trim(), captcha: tsToken });
   if (r.error) { if (window.turnstile && tsId !== null) { turnstile.reset(tsId); tsToken = ''; } return authErr(r.error); }
@@ -430,7 +431,7 @@ async function resetGo() {
 }
 function startSession(r) {
   TOK = r.token; ME = r.me;
-  try { localStorage.setItem('cool-token', TOK); } catch (e) {}
+  try { ($('f-remember').checked ? localStorage : sessionStorage).setItem('cool-token', TOK); } catch (e) {}
   enterApp();
 }
 function enterApp() {
@@ -441,7 +442,7 @@ function enterApp() {
   });
 }
 function updateMeUI() { me = ME.username; $('my-name').innerHTML = esc(ME.username) + OWN(ME); $('my-avatar').innerHTML = avatarHTML(ME); $('my-st').textContent = ME.game ? '🎮 ' + ME.game : L(ST_LBL[ME.status || 'online']); applyWall(); }
-function logout() { api('logout', { token: TOK }); try { localStorage.removeItem('cool-token'); } catch (e) {} location.reload(); }
+function logout() { api('logout', { token: TOK }); try { localStorage.removeItem('cool-token'); sessionStorage.removeItem('cool-token'); } catch (e) {} location.reload(); }
 let firstC = true;
 socket.on('connect', () => { if (!firstC) location.reload(); firstC = false; });
 socket.on('connect_error', e => { if (e.message === 'auth') logout(); });
@@ -449,7 +450,7 @@ $('f-pass').addEventListener('keydown', e => { if (e.key === 'Enter') authGo(); 
 $('f-code').addEventListener('keydown', e => { if (e.key === 'Enter') verifyGo(); });
 (async () => {
   try { CFG = await (await fetch('/api/config')).json(); } catch (e) {}
-  let t = null; try { t = localStorage.getItem('cool-token'); } catch (e) {}
+  let t = null; try { t = localStorage.getItem('cool-token') || sessionStorage.getItem('cool-token'); } catch (e) {}
   if (t) { const r = await api('me', { token: t }); if (r.me) { TOK = t; ME = r.me; return enterApp(); } }
   setMode('login');
 })();
