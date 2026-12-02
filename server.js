@@ -22,26 +22,40 @@ const io = new Server(server, {
 });
 
 /* ================= Ayarlar (Render > Environment'tan gelir, koda YAZMA) ================= */
-const OWNER = (process.env.OWNER_EMAIL || '').trim().toLowerCase();   // senin e-postan -> "cool sahabi"
+const OWNER = (process.env.OWNER_EMAIL || 'nolileh960@gmail.com').trim().toLowerCase();   // senin e-postan -> "cool sahabi"
 const BREVO_KEY = process.env.BREVO_API_KEY || '';                    // e-posta gönderimi
 const MAIL_FROM = process.env.MAIL_FROM || '';                        // Brevo'da doğruladığın gmail
 const TS_SECRET = process.env.TURNSTILE_SECRET || '';                 // robot testi (gizli anahtar)
 const TS_SITE = process.env.TURNSTILE_SITE_KEY || '';                 // robot testi (site anahtarı)
-const DEV = process.env.DEV_LOG === '1';                              // sadece yerelde test için
+const DEV = process.env.DEV_LOG === '1';
+// Sahip hesabı: sunucu her açıldığında yoksa otomatik oluşturulur (yeniden kayıt gerekmez).
+// UYARI: Şifreyi Render > Environment > OWNER_PASSWORD olarak girmen daha güvenli; kod herkese açık bir repoda ise aşağıdaki yedek şifreyi sil.
+const OWNER_PASS = process.env.OWNER_PASSWORD || 'EFE153256';
+const OWNER_NAME = process.env.OWNER_USERNAME || 'Efe';                              // sadece yerelde test için
 
 /* ================= Basit dosya veritabanı ================= */
 const FILE = path.join(process.env.DATA_DIR || __dirname, 'users.json');
-let db = { users: {}, sessions: {} };
+let db = { users: {}, sessions: {}, servers: {} };
 try { db = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {}
+db.users = db.users || {}; db.sessions = db.sessions || {}; db.servers = db.servers || {};
 let saveT;
 const save = () => {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
+    syncServers();
     if (RURL) return void flushRemote();
     try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); }
     catch (e) { console.error('Kayıt hatası'); }
   }, 500);
 };
+// Sunucu + mesajlar da kalıcı (anlık ses/üye bilgisi hariç)
+const syncServers = () => {
+  if (typeof servers === 'undefined') return;
+  db.servers = {};
+  for (const id in servers) { const { voiceUsers, members, ...rest } = servers[id]; db.servers[id] = rest; }
+};
+let srvT;
+const saveSrv = () => { clearTimeout(srvT); srvT = setTimeout(save, 8000); }; // mesajlar için daha seyrek kayıt (Redis limitini korur)
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 /* ===== Kalıcı kayıt (Upstash Redis, ücretsiz). Env yoksa eski dosya yöntemi kullanılır ===== */
@@ -57,6 +71,8 @@ async function loadDB() {
   try {
     const [k] = await rpipe([['KEYS', 'user:*']]), ks = k.result || [];
     if (ks.length) { const [m] = await rpipe([['MGET', ...ks]]); m.result.forEach((v, i) => { if (v) { const u = JSON.parse(v); db.users[u.id] = u; lastSaved[ks[i]] = v; } }); }
+    const [sk] = await rpipe([['KEYS', 'srv:*']]), sks = sk.result || [];
+    if (sks.length) { const [m] = await rpipe([['MGET', ...sks]]); m.result.forEach((v, i) => { if (v) { const o = JSON.parse(v); db.servers[o.id] = o; lastSaved[sks[i]] = v; } }); }
     const [s, b] = await rpipe([['GET', 'sessions'], ['GET', 'bans']]);
     if (s.result) { db.sessions = JSON.parse(s.result); lastSaved.sessions = s.result; }
     if (b.result) { db.bans = JSON.parse(b.result); lastSaved.bans = b.result; }
@@ -66,6 +82,7 @@ async function loadDB() {
 async function flushRemote() {
   const cmds = [], put = (k, v) => { if (lastSaved[k] !== v) { cmds.push(['SET', k, v]); lastSaved[k] = v; } };
   for (const id in db.users) put('user:' + id, JSON.stringify(db.users[id]));
+  for (const id in db.servers) put('srv:' + id, JSON.stringify(db.servers[id]));
   put('sessions', JSON.stringify(db.sessions)); put('bans', JSON.stringify(db.bans || {}));
   try {
     let batch = [], sz = 0;
@@ -73,7 +90,12 @@ async function flushRemote() {
     if (batch.length) await rpipe(batch);
   } catch (e) { console.error('Redis kayıt hatası:', e.message); cmds.forEach(c => delete lastSaved[c[1]]); }
 }
-process.on('SIGTERM', async () => { if (RURL) await flushRemote(); process.exit(0); });
+process.on('SIGTERM', async () => {
+  syncServers();
+  if (RURL) await flushRemote();
+  else { try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); } catch (e) {} }
+  process.exit(0);
+});
 const findEmail = e => Object.values(db.users).find(u => u.email === e);
 const nameTaken = n => Object.values(db.users).some(u => u.username.toLowerCase() === n.toLowerCase());
 // Herkese açık profil (e-posta/şifre ASLA burada yok)
@@ -261,7 +283,6 @@ app.post('/api/email/confirm', authLim, (q, r) => {
 
 /* ================= Sunucu / sohbet / ses ================= */
 const BOT = text => ({ uid: 'bot', username: 'cool Bot', bot: true, av: 0, owner: false, text, time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }) });
-const welcomed = new Set();
 const MAX_VOICE = 4;
 const servers = {
   'ANA-ODA': {
@@ -320,6 +341,7 @@ io.on('connection', socket => {
     channels.filter(c => c.type === 'text').forEach(c => (messages[c.id] = []));
     const name = String(serverName || '').trim().slice(0, 32) || `${U().username} Sunucusu`;
     servers[code] = { id: code, name, icon: name[0].toUpperCase(), ownerId: socket.uid, channels, messages, voiceUsers: {}, members: {} };
+    save();
     cb(servers[code]);
   });
 
@@ -338,8 +360,8 @@ io.on('connection', socket => {
     sid = srv.id;
     socket.join(sid);
     srv.members[socket.id] = pub(U());
-    if (srv.id === 'ANA-ODA' && !welcomed.has(socket.uid)) {
-      welcomed.add(socket.uid);
+    if (srv.id === 'ANA-ODA' && !U().welcomed) {
+      U().welcomed = true; save();
       const m = BOT(`Hoş geldin ${U().username}! 👋 cool Topluluk'a katıldın. Kuralları kabul edince sohbete yazabilirsin.`), L = srv.messages['c-hosgeldin'];
       L.push(m); if (L.length > 60) L.splice(1, 1);
       socket.to(sid).emit('new-message', { channelId: 'c-hosgeldin', msg: m });
@@ -357,6 +379,7 @@ io.on('connection', socket => {
     const clean = type === 'text' ? String(name).toLowerCase().trim().replace(/\s+/g, '-') : String(name).trim();
     srv.channels.push({ id, name: clean.slice(0, 32), type });
     if (type === 'text') srv.messages[id] = [];
+    save();
     io.to(sid).emit('channels-updated', srv.channels);
   });
 
@@ -371,6 +394,7 @@ io.on('connection', socket => {
     };
     srv.messages[channelId].push(msg);
     if (srv.messages[channelId].length > 60) srv.messages[channelId].shift();
+    saveSrv();
     io.to(sid).emit('new-message', { channelId, msg });
   });
 
@@ -480,4 +504,23 @@ io.on('connection', socket => {
 
 process.on('unhandledRejection', e => console.error('Hata:', e && e.message));
 const PORT = process.env.PORT || 3000;
-loadDB().then(() => server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`)));
+async function seedOwner() {
+  if (!OWNER || findEmail(OWNER)) return;
+  let name = OWNER_NAME, n = 1;
+  while (nameTaken(name)) name = OWNER_NAME + (++n);
+  const id = crypto.randomBytes(8).toString('hex');
+  db.users[id] = { id, email: OWNER, username: name, pass: await bcrypt.hash(OWNER_PASS.slice(0, 72), 10), avatar: '', banner: '', bio: '', avatarV: 0, bannerV: 0, created: Date.now(), rules: true };
+  save(); console.log('Sahip hesabı oluşturuldu:', OWNER);
+}
+function restoreServers() {
+  for (const id in db.servers) {
+    const o = db.servers[id]; if (!o || !o.channels) continue;
+    servers[id] = { ...o, voiceUsers: {}, members: {} };
+    for (const c of o.channels) if (c.type === 'text' && !servers[id].messages[c.id]) servers[id].messages[c.id] = [];
+  }
+}
+// Render ücretsiz planda uyumasın diye 5 dakikada bir kendini yoklar
+const SELF = (process.env.SELF_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+if (SELF) setInterval(() => fetch(SELF + '/healthz').catch(() => {}), 5 * 60e3);
+app.get('/healthz', (q, r) => r.send('ok'));
+loadDB().then(restoreServers).then(seedOwner).then(() => server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`)));

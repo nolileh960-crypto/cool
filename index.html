@@ -444,7 +444,18 @@ function enterApp() {
 function updateMeUI() { me = ME.username; $('my-name').innerHTML = esc(ME.username) + OWN(ME); $('my-avatar').innerHTML = avatarHTML(ME); $('my-st').textContent = ME.game ? '🎮 ' + ME.game : L(ST_LBL[ME.status || 'online']); applyWall(); }
 function logout() { api('logout', { token: TOK }); try { localStorage.removeItem('cool-token'); sessionStorage.removeItem('cool-token'); } catch (e) {} location.reload(); }
 let firstC = true;
-socket.on('connect', () => { if (!firstC) location.reload(); firstC = false; });
+socket.on('connect', () => {
+  if (firstC) { firstC = false; return; }
+  // Bağlantı koparsa sayfayı yenilemek yerine sessizce yeniden bağlan
+  if (!srv) return;
+  const id = srv.id, ch = activeText;
+  if (voiceCh) { try { leaveVoice(); } catch (e) {} }
+  socket.emit('join-server', { serverId: id }, res => {
+    if (!res || !res.server) return;
+    setServer(res.server);
+    if (res.server.channels.some(c => c.id === ch)) { activeText = ch; renderChannels(); renderMessages(); }
+  });
+});
 socket.on('connect_error', e => { if (e.message === 'auth') logout(); });
 $('f-pass').addEventListener('keydown', e => { if (e.key === 'Enter') authGo(); });
 $('f-code').addEventListener('keydown', e => { if (e.key === 'Enter') verifyGo(); });
