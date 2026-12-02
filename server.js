@@ -2,48 +2,227 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 
 const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server, {
+  maxHttpBufferSize: 5e5,
+  // Sadece kendi sitenden gelen bağlantılara izin ver (CORS '*' kaldırıldı)
+  allowRequest: (req, cb) => {
+    const o = req.headers.origin;
+    cb(null, !o || o === `https://${req.headers.host}` || o === `http://${req.headers.host}`);
+  }
+});
+
+/* ================= Ayarlar (Render > Environment'tan gelir, koda YAZMA) ================= */
+const OWNER = (process.env.OWNER_EMAIL || '').trim().toLowerCase();   // senin e-postan -> "cool sahabi"
+const BREVO_KEY = process.env.BREVO_API_KEY || '';                    // e-posta gönderimi
+const MAIL_FROM = process.env.MAIL_FROM || '';                        // Brevo'da doğruladığın gmail
+const TS_SECRET = process.env.TURNSTILE_SECRET || '';                 // robot testi (gizli anahtar)
+const TS_SITE = process.env.TURNSTILE_SITE_KEY || '';                 // robot testi (site anahtarı)
+const DEV = process.env.DEV_LOG === '1';                              // sadece yerelde test için
+
+/* ================= Basit dosya veritabanı ================= */
+const FILE = path.join(process.env.DATA_DIR || __dirname, 'users.json');
+let db = { users: {}, sessions: {} };
+try { db = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {}
+let saveT;
+const save = () => {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); }
+    catch (e) { console.error('Kayıt hatası'); }
+  }, 500);
+};
+const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+const findEmail = e => Object.values(db.users).find(u => u.email === e);
+const nameTaken = n => Object.values(db.users).some(u => u.username.toLowerCase() === n.toLowerCase());
+// Herkese açık profil (e-posta/şifre ASLA burada yok)
+const pub = u => ({ id: u.id, username: u.username, bio: u.bio || '', av: u.avatar ? u.avatarV : 0, bn: u.banner ? u.bannerV : 0, owner: !!OWNER && u.email === OWNER });
+function newSession(uid) {
+  const tok = crypto.randomBytes(32).toString('hex');
+  db.sessions[sha(tok)] = { uid, exp: Date.now() + 30 * 864e5 };
+  save(); return tok;
+}
+function userByToken(tok) {
+  if (!tok) return null;
+  const k = sha(tok), s = db.sessions[k];
+  if (!s) return null;
+  if (s.exp < Date.now()) { delete db.sessions[k]; return null; }
+  return db.users[s.uid] || null;
+}
+
+/* ================= Güvenlik başlıkları + hız sınırları ================= */
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", 'https://cdn.tailwindcss.com', 'https://challenges.cloudflare.com'],
+      scriptSrcAttr: ["'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      mediaSrc: ["'self'", 'blob:'],
+      connectSrc: ["'self'", 'ws:', 'wss:'],
+      frameSrc: ['https://challenges.cloudflare.com'],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      frameAncestors: ["'none'"],
+      upgradeInsecureRequests: null
+    }
+  },
+  crossOriginEmbedderPolicy: false
+}));
+app.use(rateLimit({ windowMs: 60e3, limit: 300, standardHeaders: true, legacyHeaders: false }));
+const authLim = rateLimit({ windowMs: 15 * 60e3, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Çok fazla deneme. Biraz bekle.' } });
+app.use(express.json({ limit: '10kb' }));
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/api/config', (req, res) => res.json({ turnstile: TS_SITE }));
 
+// Avatar / banner görselleri
+app.get('/u/:id/:k', (req, res) => {
+  const u = db.users[req.params.id], k = req.params.k;
+  if (!u || (k !== 'avatar' && k !== 'banner') || !u[k]) return res.sendStatus(404);
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(u[k]);
+  if (!m) return res.sendStatus(404);
+  res.set({ 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+  res.send(Buffer.from(m[2], 'base64'));
+});
+
+/* ================= Kayıt / giriş ================= */
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const pending = new Map();
+setInterval(() => { const n = Date.now(); for (const [k, v] of pending) if (v.exp < n) pending.delete(k); }, 60e3);
+
+async function captchaOk(token, ip) {
+  if (!TS_SECRET) return DEV;
+  if (!token) return false;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret: TS_SECRET, response: String(token), remoteip: ip || '' })
+    });
+    return !!(await r.json()).success;
+  } catch (e) { return false; }
+}
+async function sendMail(to, code) {
+  if (!BREVO_KEY || !MAIL_FROM) { if (DEV) { console.log('[DEV] kod', to, code); return true; } return false; }
+  try {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': BREVO_KEY, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { name: 'cool', email: MAIL_FROM }, to: [{ email: to }],
+        subject: `cool doğrulama kodun: ${code}`,
+        htmlContent: `<div style="font-family:sans-serif"><h2>cool'a hoş geldin 👋</h2><p>Doğrulama kodun:</p><p style="font-size:30px;font-weight:bold;letter-spacing:6px">${code}</p><p>Kod 10 dakika geçerli. Sen istemediysen bu e-postayı yok say.</p></div>`
+      })
+    });
+    if (!r.ok) console.error('Mail hatası', r.status);
+    return r.ok;
+  } catch (e) { return false; }
+}
+
+app.post('/api/register', authLim, async (q, r) => {
+  try {
+    const email = String(q.body.email || '').trim().toLowerCase();
+    const username = String(q.body.username || '').trim();
+    const pw = String(q.body.password || '');
+    if (!EMAIL_RE.test(email)) return r.status(400).json({ error: 'Geçerli bir e-posta gir.' });
+    if (username.length < 2 || username.length > 24) return r.status(400).json({ error: 'Kullanıcı adı 2-24 karakter olmalı.' });
+    if (pw.length < 8 || pw.length > 72) return r.status(400).json({ error: 'Şifre en az 8 karakter olmalı.' });
+    if (!(await captchaOk(q.body.captcha, q.ip))) return r.status(400).json({ error: 'Robot doğrulaması başarısız.' });
+    if (findEmail(email)) return r.status(400).json({ error: 'Bu e-posta zaten kayıtlı.' });
+    if (nameTaken(username)) return r.status(400).json({ error: 'Bu kullanıcı adı alınmış.' });
+    const old = pending.get(email);
+    if (old && Date.now() - old.last < 60e3) return r.status(429).json({ error: 'Yeni kod için 1 dakika bekle.' });
+    const code = String(crypto.randomInt(100000, 1000000));
+    pending.set(email, { username, hash: await bcrypt.hash(pw, 10), code: sha(code), exp: Date.now() + 10 * 60e3, tries: 0, last: Date.now() });
+    if (!(await sendMail(email, code))) { pending.delete(email); return r.status(500).json({ error: 'Kod gönderilemedi. Daha sonra tekrar dene.' }); }
+    r.json({ ok: true });
+  } catch (e) { r.status(500).json({ error: 'Sunucu hatası.' }); }
+});
+
+app.post('/api/verify', authLim, (q, r) => {
+  const email = String(q.body.email || '').trim().toLowerCase();
+  const code = String(q.body.code || '').trim();
+  const p = pending.get(email);
+  if (!p || p.exp < Date.now()) return r.status(400).json({ error: 'Kodun süresi doldu. Yeniden kayıt ol.' });
+  if (++p.tries > 5) { pending.delete(email); return r.status(429).json({ error: 'Çok fazla yanlış deneme. Yeniden kayıt ol.' }); }
+  if (sha(code) !== p.code) return r.status(400).json({ error: 'Kod yanlış.' });
+  pending.delete(email);
+  if (findEmail(email) || nameTaken(p.username)) return r.status(400).json({ error: 'Kayıt tamamlanamadı.' });
+  const id = crypto.randomBytes(8).toString('hex');
+  db.users[id] = { id, email, username: p.username, pass: p.hash, avatar: '', banner: '', bio: '', avatarV: 0, bannerV: 0, created: Date.now() };
+  save();
+  r.json({ token: newSession(id), me: pub(db.users[id]) });
+});
+
+const DUMMY = bcrypt.hashSync('dummy-password', 10);
+app.post('/api/login', authLim, async (q, r) => {
+  try {
+    const email = String(q.body.email || '').trim().toLowerCase();
+    const u = findEmail(email);
+    const ok = await bcrypt.compare(String(q.body.password || '').slice(0, 72), u ? u.pass : DUMMY);
+    if (!u || !ok) return r.status(401).json({ error: 'E-posta veya şifre hatalı.' });
+    r.json({ token: newSession(u.id), me: pub(u) });
+  } catch (e) { r.status(500).json({ error: 'Sunucu hatası.' }); }
+});
+app.post('/api/me', authLim, (q, r) => {
+  const u = userByToken(q.body.token);
+  u ? r.json({ me: pub(u) }) : r.status(401).json({ error: 'oturum yok' });
+});
+app.post('/api/logout', (q, r) => { delete db.sessions[sha(q.body.token || '')]; save(); r.json({ ok: true }); });
+
+/* ================= Sunucu / sohbet / ses ================= */
 const MAX_VOICE = 4;
-
 const servers = {
   'ANA-ODA': {
-    id: 'ANA-ODA',
-    name: 'Mentality Sunucusu',
-    icon: 'M',
-    channels: [
-      { id: 'c-genel', name: 'genel', type: 'text' },
-      { id: 'v-genel', name: 'Genel', type: 'voice' }
-    ],
-    messages: { 'c-genel': [] },
-    voiceUsers: {}, // socketId: { username, channelId, isSharing, isMuted, isDeafened, streamId }
-    members: {}     // socketId: { username }
+    id: 'ANA-ODA', name: 'Mentality Sunucusu', icon: 'M',
+    channels: [{ id: 'c-genel', name: 'genel', type: 'text' }, { id: 'v-genel', name: 'Genel', type: 'voice' }],
+    messages: { 'c-genel': [] }, voiceUsers: {}, members: {}
   }
 };
+const ack = f => (typeof f === 'function' ? f : () => {});
+// Soket başına hız sınırı (spam / flood koruması)
+const rl = (s, k, max, ms) => {
+  const b = (s.rl = s.rl || {}), n = Date.now();
+  const a = (b[k] = (b[k] || []).filter(t => n - t < ms));
+  if (a.length >= max) return false;
+  a.push(n); return true;
+};
 
-io.on('connection', (socket) => {
-  let currentUser = 'Misafir';
-  let currentServerId = null;
+// Giriş yapmayan soketler bağlanamaz
+io.use((s, next) => {
+  const u = userByToken(s.handshake.auth && s.handshake.auth.token);
+  if (!u) return next(new Error('auth'));
+  s.uid = u.id; next();
+});
+
+io.on('connection', socket => {
+  let sid = null;
+  const U = () => db.users[socket.uid];
+  const S = () => servers[sid];
 
   const leaveVoiceInternal = () => {
-    const srv = servers[currentServerId];
+    const srv = S();
     if (srv && srv.voiceUsers[socket.id]) {
       delete srv.voiceUsers[socket.id];
-      io.to(currentServerId).emit('update-voice-users', srv.voiceUsers);
+      io.to(sid).emit('update-voice-users', srv.voiceUsers);
     }
   };
 
-  socket.on('create-server', ({ serverName, template, username }, callback) => {
-    const code = Math.random().toString(36).substring(2, 7).toUpperCase();
-    let channels = [
-      { id: 'c-genel', name: 'genel', type: 'text' },
-      { id: 'v-genel', name: 'Genel', type: 'voice' }
-    ];
+  socket.on('create-server', ({ serverName, template } = {}, cb) => {
+    cb = ack(cb);
+    if (!rl(socket, 'cs', 3, 60e3) || Object.keys(servers).length > 500) return cb({ error: 'Şu an sunucu oluşturulamıyor.' });
+    const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    let channels = [{ id: 'c-genel', name: 'genel', type: 'text' }, { id: 'v-genel', name: 'Genel', type: 'voice' }];
     if (template === 'Oyun') {
       channels = [
         { id: 'c-genel', name: 'genel-sohbet', type: 'text' },
@@ -58,97 +237,126 @@ io.on('connection', (socket) => {
     }
     const messages = {};
     channels.filter(c => c.type === 'text').forEach(c => (messages[c.id] = []));
-    const name = (serverName && serverName.trim()) || `${username || 'Misafir'} Sunucusu`;
-    servers[code] = {
-      id: code, name, icon: name[0].toUpperCase(),
-      channels, messages, voiceUsers: {}, members: {}
-    };
-    callback(servers[code]);
+    const name = String(serverName || '').trim().slice(0, 32) || `${U().username} Sunucusu`;
+    servers[code] = { id: code, name, icon: name[0].toUpperCase(), channels, messages, voiceUsers: {}, members: {} };
+    cb(servers[code]);
   });
 
-  socket.on('join-server', ({ serverId, username }, callback) => {
+  socket.on('join-server', ({ serverId } = {}, cb) => {
+    cb = ack(cb);
+    if (!rl(socket, 'js', 12, 60e3)) return cb({ error: 'Çok hızlı. Biraz bekle.' });
     const srv = servers[String(serverId || '').toUpperCase()];
-    if (!srv) return callback({ error: 'Sunucu bulunamadı! Davet kodunu kontrol et.' });
-
-    if (currentServerId && servers[currentServerId]) {
+    if (!srv) return cb({ error: 'Sunucu bulunamadı! Davet kodunu kontrol et.' });
+    if (sid && servers[sid]) {
       leaveVoiceInternal();
-      delete servers[currentServerId].members[socket.id];
-      io.to(currentServerId).emit('update-members', servers[currentServerId].members);
-      socket.leave(currentServerId);
+      delete servers[sid].members[socket.id];
+      io.to(sid).emit('update-members', servers[sid].members);
+      socket.leave(sid);
     }
-
-    currentServerId = srv.id;
-    currentUser = String(username || 'Misafir').slice(0, 24);
-    socket.join(currentServerId);
-    srv.members[socket.id] = { username: currentUser };
-
-    callback({ server: srv });
-    io.to(currentServerId).emit('update-members', srv.members);
-    io.to(currentServerId).emit('update-voice-users', srv.voiceUsers);
+    sid = srv.id;
+    socket.join(sid);
+    srv.members[socket.id] = pub(U());
+    cb({ server: srv });
+    io.to(sid).emit('update-members', srv.members);
+    io.to(sid).emit('update-voice-users', srv.voiceUsers);
   });
 
-  socket.on('create-channel', ({ name, type }) => {
-    const srv = servers[currentServerId];
-    if (!srv || !name) return;
+  socket.on('create-channel', ({ name, type } = {}) => {
+    const srv = S();
+    if (!srv || !name || !rl(socket, 'cc', 5, 60e3) || srv.channels.length >= 40) return;
+    if (type !== 'text' && type !== 'voice') return;
     const id = (type === 'text' ? 'c-' : 'v-') + Date.now();
     const clean = type === 'text' ? String(name).toLowerCase().trim().replace(/\s+/g, '-') : String(name).trim();
     srv.channels.push({ id, name: clean.slice(0, 32), type });
     if (type === 'text') srv.messages[id] = [];
-    io.to(currentServerId).emit('channels-updated', srv.channels);
+    io.to(sid).emit('channels-updated', srv.channels);
   });
 
-  socket.on('send-message', ({ channelId, text }) => {
-    const srv = servers[currentServerId];
-    if (!srv || !srv.messages[channelId] || !text) return;
+  socket.on('send-message', ({ channelId, text } = {}) => {
+    const srv = S();
+    if (!srv || !srv.messages[channelId] || !text || !rl(socket, 'msg', 6, 4e3)) return;
+    const p = pub(U());
     const msg = {
-      username: currentUser,
+      uid: p.id, username: p.username, owner: p.owner, av: p.av,
       text: String(text).slice(0, 1000),
-      time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+      time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' })
     };
     srv.messages[channelId].push(msg);
     if (srv.messages[channelId].length > 60) srv.messages[channelId].shift();
-    io.to(currentServerId).emit('new-message', { channelId, msg });
+    io.to(sid).emit('new-message', { channelId, msg });
   });
 
-  socket.on('join-voice', ({ channelId }, callback) => {
-    const srv = servers[currentServerId];
-    if (!srv) return callback({ error: 'Sunucu yok.' });
+  socket.on('update-profile', (d, cb) => {
+    cb = ack(cb);
+    if (!rl(socket, 'prof', 6, 60e3)) return cb({ error: 'Biraz yavaş ol.' });
+    const u = U(); d = d || {};
+    const okImg = x => typeof x === 'string' && x.length <= 220000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
+    if (d.bio !== undefined) u.bio = String(d.bio).slice(0, 190);
+    for (const k of ['avatar', 'banner']) {
+      if (d[k] === null) { u[k] = ''; u[k + 'V'] = 0; }
+      else if (d[k] !== undefined) {
+        if (!okImg(d[k])) return cb({ error: 'Geçersiz görsel.' });
+        u[k] = d[k]; u[k + 'V'] = Date.now();
+      }
+    }
+    save();
+    const p = pub(u), srv = S();
+    if (srv) {
+      srv.members[socket.id] = p;
+      if (srv.voiceUsers[socket.id]) Object.assign(srv.voiceUsers[socket.id], p);
+      io.to(sid).emit('update-members', srv.members);
+      io.to(sid).emit('update-voice-users', srv.voiceUsers);
+    }
+    cb({ me: p });
+  });
+
+  // Sadece sahibe (OWNER_EMAIL) açık: kayıtlı üyeler
+  socket.on('admin-users', (_, cb) => {
+    cb = ack(cb);
+    if (!pub(U()).owner) return cb({ error: 'yetki yok' });
+    cb({ users: Object.values(db.users).map(u => ({ id: u.id, username: u.username, email: u.email, created: u.created })) });
+  });
+
+  socket.on('join-voice', ({ channelId } = {}, cb) => {
+    cb = ack(cb);
+    const srv = S();
+    if (!srv) return cb({ error: 'Sunucu yok.' });
+    if (!srv.channels.some(c => c.id === channelId && c.type === 'voice')) return cb({ error: 'Kanal yok.' });
     const peers = Object.keys(srv.voiceUsers).filter(id => id !== socket.id && srv.voiceUsers[id].channelId === channelId);
-    if (peers.length >= MAX_VOICE - 1) return callback({ error: 'Ses kanalı dolu (en fazla 4 kişi).' });
-    srv.voiceUsers[socket.id] = {
-      username: currentUser, channelId,
-      isSharing: false, isMuted: false, isDeafened: false, streamId: null
-    };
-    callback({ peers });
-    io.to(currentServerId).emit('update-voice-users', srv.voiceUsers);
+    if (peers.length >= MAX_VOICE - 1) return cb({ error: 'Ses kanalı dolu (en fazla 4 kişi).' });
+    srv.voiceUsers[socket.id] = { ...pub(U()), channelId, isSharing: false, isMuted: false, isDeafened: false, streamId: null };
+    cb({ peers });
+    io.to(sid).emit('update-voice-users', srv.voiceUsers);
   });
 
   socket.on('leave-voice', leaveVoiceInternal);
 
-  socket.on('voice-state', (state) => {
-    const srv = servers[currentServerId];
-    if (srv && srv.voiceUsers[socket.id]) {
+  socket.on('voice-state', state => {
+    const srv = S();
+    if (srv && srv.voiceUsers[socket.id] && rl(socket, 'vs', 30, 10e3)) {
       const { isSharing, isMuted, isDeafened, streamId } = state || {};
-      Object.assign(srv.voiceUsers[socket.id], { isSharing: !!isSharing, isMuted: !!isMuted, isDeafened: !!isDeafened, streamId: streamId || null });
-      io.to(currentServerId).emit('update-voice-users', srv.voiceUsers);
+      Object.assign(srv.voiceUsers[socket.id], { isSharing: !!isSharing, isMuted: !!isMuted, isDeafened: !!isDeafened, streamId: typeof streamId === 'string' ? streamId.slice(0, 80) : null });
+      io.to(sid).emit('update-voice-users', srv.voiceUsers);
     }
   });
 
-  // WebRTC sinyalleşme (offer / answer / ICE)
-  socket.on('signal', ({ to, signal }) => {
+  // WebRTC sinyalleşme: sadece aynı ses kanalındakiler birbirine sinyal yollayabilir
+  socket.on('signal', ({ to, signal } = {}) => {
+    const srv = S();
+    const a = srv && srv.voiceUsers[socket.id], b = srv && srv.voiceUsers[to];
+    if (!a || !b || a.channelId !== b.channelId || !rl(socket, 'sig', 400, 10e3)) return;
     io.to(to).emit('signal', { from: socket.id, signal });
   });
 
   socket.on('disconnect', () => {
-    const srv = servers[currentServerId];
+    const srv = S();
     if (!srv) return;
     leaveVoiceInternal();
     delete srv.members[socket.id];
-    io.to(currentServerId).emit('update-members', srv.members);
+    io.to(sid).emit('update-members', srv.members);
   });
 });
 
+process.on('unhandledRejection', e => console.error('Hata:', e && e.message));
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ Sunucu hazır: http://localhost:${PORT}`);
-});
+server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`));
