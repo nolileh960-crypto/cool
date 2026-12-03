@@ -248,6 +248,9 @@ body.h-screen{height:100vh;height:100dvh}
           </select>
           <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
         </div>
+        <label class="flex items-center gap-2 text-[10px]" style="color:var(--text-muted)">Upload hızın (Mbps)
+          <input id="up-mbps" type="number" min="2" max="1000" step="0.5" value="19" onchange="upChanged()" class="w-16 text-[11px] p-1 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
+          <span>izleyici başına otomatik bölünür</span></label>
       </div>
       <div class="flex items-center justify-between px-1">
         <div class="flex items-center gap-2 min-w-0">
@@ -312,9 +315,9 @@ let me = 'Mentality', srv = null, activeText = null, voiceCh = null;
 let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf = false;
 const pcs = {}, remote = {}, els = {};
 const Q = {
-  '720p60': { w: 1280, h: 720, fps: 60, bps: 6e6, min: 1.5e6, start: 4e6 },
-  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 11e6, min: 3e6, start: 8e6 },
-  '4k60': { w: 3840, h: 2160, fps: 60, bps: 15e6, min: 6e6, start: 12e6 }
+  '720p60': { w: 1280, h: 720, fps: 60, bps: 6e6, min: 1e6, start: 3e6 },
+  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 10e6, min: 1.2e6, start: 5e6 },
+  '4k60': { w: 3840, h: 2160, fps: 60, bps: 14e6, min: 1.5e6, start: 6e6 }
 };
 let joined = [];
 try { joined = JSON.parse(localStorage.getItem('dc-servers') || '[]'); } catch (e) {}
@@ -667,7 +670,48 @@ socket.on('update-voice-users', v => {
 });
 
 /* ---------- WebRTC ---------- */
-const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+
+/* ---- Bant genişliği bütçesi: upload'ı izleyicilere böl, bitrate'e göre çözünürlüğü ayarla ---- */
+let upCap = 0, upBudget = 0, adT = null, good = 0;
+function initBudget() {
+  let m = 19; try { const v = parseFloat(localStorage.getItem('dc-up')); if (v > 0) m = v; } catch (e) {}
+  const el = $('up-mbps'); if (el) el.value = m;
+  upCap = m * 1e6 * 0.8; upBudget = upCap;
+}
+function upChanged() {
+  const v = parseFloat($('up-mbps').value); if (!(v > 0)) return;
+  try { localStorage.setItem('dc-up', String(v)); } catch (e) {}
+  initBudget(); for (const id in pcs) tune(pcs[id].pc);
+}
+function eff() {
+  if (!upCap) initBudget();
+  const q = Q[$('quality-select').value];
+  const n = Math.max(1, Object.keys(pcs).length);
+  const bps = Math.max(8e5, Math.min(q.bps, upBudget / n));
+  const scale = Math.min(4, Math.max(1, Math.sqrt(q.w * q.h * q.fps * 0.07 / bps)));
+  return { q, bps, scale: Math.round(scale * 100) / 100 };
+}
+function startAdapt() {
+  stopAdapt(); good = 0;
+  adT = setInterval(async () => {
+    let bad = false, any = false;
+    for (const id in pcs) {
+      try {
+        (await pcs[id].pc.getStats()).forEach(r => {
+          if (r.type === 'outbound-rtp' && r.kind === 'video' && r.active !== false) { any = true; if (r.qualityLimitationReason === 'bandwidth') bad = true; }
+          if (r.type === 'remote-inbound-rtp' && r.kind === 'video' && r.fractionLost > 0.03) { any = true; bad = true; }
+        });
+      } catch (e) {}
+    }
+    if (!any) return;
+    const old = upBudget;
+    if (bad) { good = 0; upBudget = Math.max(2e6, upBudget * 0.85); }
+    else if (++good >= 5 && upBudget < upCap) { good = 0; upBudget = Math.min(upCap, upBudget * 1.06); }
+    if (Math.abs(upBudget - old) / old > 0.01) for (const id in pcs) tune(pcs[id].pc);
+  }, 2000);
+}
+function stopAdapt() { if (adT) clearInterval(adT); adT = null; }
 
 function preferH264(tr) {
   try {
@@ -682,8 +726,8 @@ function forceH264(pc) {
 }
 function boostSDP(sdp) {
   try {
-    const q = Q[$('quality-select').value];
-    const prm = `x-google-min-bitrate=${q.min / 1000 | 0};x-google-start-bitrate=${q.start / 1000 | 0};x-google-max-bitrate=${q.bps / 1000 | 0}`;
+    const e = eff(), q = e.q;
+    const prm = `x-google-min-bitrate=${Math.min(q.min, e.bps * .4) / 1000 | 0};x-google-start-bitrate=${Math.min(q.start, e.bps * .7) / 1000 | 0};x-google-max-bitrate=${q.bps / 1000 | 0}`;
     return sdp.split(/\r?\nm=/).map((sec, i) => {
       if (i === 0) return sec;
       if (sec.startsWith('audio')) {
@@ -706,7 +750,7 @@ function boostSDP(sdp) {
   } catch (e) { return sdp; }
 }
 async function tune(pc) {
-  const q = Q[$('quality-select').value];
+  const e = eff(), q = e.q;
   const vt = scr && scr.getVideoTracks()[0];
   if (!vt) return;
   for (const s of pc.getSenders()) {
@@ -714,7 +758,7 @@ async function tune(pc) {
     try {
       const p = s.getParameters();
       if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-      Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: q.fps, priority: 'high', networkPriority: 'high' });
+      Object.assign(p.encodings[0], { maxBitrate: e.bps, maxFramerate: q.fps, scaleResolutionDownBy: e.scale, priority: 'high', networkPriority: 'high' });
       p.degradationPreference = 'maintain-framerate';
       await s.setParameters(p);
     } catch (e) {}
@@ -881,12 +925,13 @@ async function toggleShare() {
   Object.keys(pcs).forEach(addScreen);
   $('share-btn').textContent = '⏹️ Yayını durdur';
   $('share-btn').classList.replace('bg-[#5865f2]', 'bg-red-600');
+  startAdapt();
   SFX.join(); renderStreams();
   if (!a) toast('Sistem sesi paylaşılmadı. Pencere seçerken "Sistem sesini paylaş" kutusunu işaretle.');
 }
 function stopShare(silent) {
   if (!scr) return;
-  const s = scr; scr = null;
+  const s = scr; scr = null; stopAdapt(); if (upCap) upBudget = upCap;
   for (const id in pcs) { pcs[id].scrSenders.forEach(sn => { try { pcs[id].pc.removeTrack(sn); } catch (e) {} }); pcs[id].scrSenders = []; }
   s.getTracks().forEach(t => { t.onended = null; t.stop(); });
   $('share-btn').textContent = '🖥️ Ekran paylaş';
