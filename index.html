@@ -245,11 +245,7 @@ body.h-screen{height:100vh;height:100dvh}
           <button onclick="leaveVoice()" title="Bağlantıyı kes" class="p-1.5 rounded bg-red-600 hover:bg-red-700 active:scale-90 text-white text-xs transition">📞</button>
         </div>
         <div class="flex gap-1.5">
-          <select id="quality-select" onchange="qualityChanged()" class="flex-1 min-w-0 text-[11px] p-1.5 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
-            <option value="720p60">720p 60 FPS (5 Mbps) – telefon/yavaş net</option>
-            <option value="1080p60">1080p 60 FPS (8 Mbps)</option>
-            <option value="4k60">4K 60 FPS (16 Mbps)</option>
-          </select>
+          <div class="flex-1 min-w-0 flex items-center justify-center text-[11px] font-bold rounded border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">1080p · 60 FPS</div>
           <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
         </div>
       </div>
@@ -316,7 +312,8 @@ let me = 'Mentality', srv = null, activeText = null, voiceCh = null;
 let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf = false;
 const pcs = {}, remote = {}, els = {};
 // min düşük tutuldu: bağlantı yetmediğinde kodlayıcı zorlamasın (yoksa pikselleşme + takılma olur)
-const Q = { '720p60': { w: 1280, h: 720, bps: 5e6, min: 1e6, start: 3e6 }, '1080p60': { w: 1920, h: 1080, bps: 8e6, min: 1.5e6, start: 4e6 }, '4k60': { w: 3840, h: 2160, bps: 16e6, min: 4e6, start: 10e6 } };
+// Tek kalite: 1080p60. min düşük: bağlantı yetmezse kodlayıcı zorlamasın.
+const Q = { w: 1920, h: 1080, bps: 12e6, min: 1.5e6, start: 5e6 };
 let joined = [];
 try { joined = JSON.parse(localStorage.getItem('dc-servers') || '[]'); } catch (e) {}
 
@@ -674,7 +671,7 @@ function forceH264(pc) {
 }
 function boostSDP(sdp) {
   try {
-    const q = Q[$('quality-select').value];
+    const q = Q;
     const prm = `x-google-min-bitrate=${q.min / 1000 | 0};x-google-start-bitrate=${q.start / 1000 | 0};x-google-max-bitrate=${q.bps / 1000 | 0}`;
     return sdp.split(/\r?\nm=/).map((sec, i) => {
       if (i === 0) return sec;
@@ -698,7 +695,7 @@ function boostSDP(sdp) {
   } catch (e) { return sdp; }
 }
 async function tune(pc) {
-  const q = Q[$('quality-select').value];
+  const q = Q;
   const vt = scr && scr.getVideoTracks()[0];
   if (!vt) return;
   for (const s of pc.getSenders()) {
@@ -707,7 +704,7 @@ async function tune(pc) {
       const p = s.getParameters();
       if (!p.encodings || !p.encodings.length) p.encodings = [{}];
       Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: 60, scaleResolutionDownBy: 1, priority: 'high', networkPriority: 'high' });
-      p.degradationPreference = 'maintain-framerate';
+      p.degradationPreference = 'balanced';
       await s.setParameters(p);
     } catch (e) {}
   }
@@ -735,7 +732,7 @@ function getPC(id) {
   };
   pc.onicecandidate = e => { if (e.candidate) socket.emit('signal', { to: id, signal: { candidate: e.candidate } }); };
   pc.ontrack = e => {
-    try { const vid = e.track.kind === 'video'; e.receiver.jitterBufferTarget = vid ? 40 : 60; e.receiver.playoutDelayHint = vid ? 0.04 : 0.06; } catch (x) {}
+    try { const vid = e.track.kind === 'video'; e.receiver.jitterBufferTarget = vid ? 200 : 60; e.receiver.playoutDelayHint = vid ? 0.2 : 0.06; } catch (x) {}
     const s = e.streams[0]; if (!s) return;
     if (e.track.kind === 'audio') watch(id + ':' + e.track.id, e.track, id, s.id);
     if (!remote[id]) remote[id] = new Map();
@@ -858,7 +855,7 @@ async function toggleShare() {
   if (!voiceCh) return toast('Önce bir ses kanalına katıl.');
   if (scr) return stopShare();
   if (!navigator.mediaDevices.getDisplayMedia) return toast('Bu cihaz ekran paylaşımını desteklemiyor (bilgisayardan paylaş).');
-  const q = Q[$('quality-select').value];
+  const q = Q;
   try {
     scr = await navigator.mediaDevices.getDisplayMedia({
       video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } },
@@ -887,12 +884,6 @@ function stopShare(silent) {
   $('share-btn').classList.replace('bg-red-600', 'bg-[#5865f2]');
   if (!silent) { emitState(); SFX.leave(); }
   renderStreams();
-}
-async function qualityChanged() {
-  if (!scr) return;
-  const q = Q[$('quality-select').value];
-  try { await scr.getVideoTracks()[0].applyConstraints({ width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } }); } catch (e) {}
-  for (const id in pcs) tune(pcs[id].pc);
 }
 
 /* ---------- Yayın oynatıcıları ---------- */
