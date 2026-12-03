@@ -243,7 +243,7 @@ body.h-screen{height:100vh;height:100dvh}
         <div class="flex gap-1.5">
           <select id="quality-select" onchange="qualityChanged()" class="flex-1 min-w-0 text-[11px] p-1.5 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
             <option value="720p60">720p 60 FPS (6 Mbps) – telefon için en akıcı</option>
-            <option value="1080p60" selected>1080p 60 FPS (8 Mbps)</option>
+            <option value="1080p60" selected>1080p 60 FPS (11 Mbps)</option>
             <option value="4k60">4K 60 FPS (15 Mbps – upload'a bağlı)</option>
           </select>
           <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
@@ -313,7 +313,7 @@ let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf =
 const pcs = {}, remote = {}, els = {};
 const Q = {
   '720p60': { w: 1280, h: 720, fps: 60, bps: 6e6, min: 1.5e6, start: 4e6 },
-  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 8e6, min: 2e6, start: 6e6 },
+  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 11e6, min: 3e6, start: 8e6 },
   '4k60': { w: 3840, h: 2160, fps: 60, bps: 15e6, min: 6e6, start: 12e6 }
 };
 let joined = [];
@@ -845,6 +845,8 @@ function updateAudioUI() {
   $('btn-mute').classList.toggle('off', muted || deaf);
   $('btn-deaf').textContent = deaf ? '🙉' : '🎧';
   $('btn-deaf').classList.toggle('off', deaf);
+  document.querySelectorAll('.tmic').forEach(b => { b.textContent = muted || deaf ? '🔇' : '🎤'; b.classList.toggle('off', muted || deaf); });
+  document.querySelectorAll('.tdeaf').forEach(b => { b.textContent = deaf ? '🙉' : '🎧'; b.classList.toggle('off', deaf); });
 }
 function toggleMute() {
   if (deaf) { deaf = false; muted = false; } else muted = !muted;
@@ -918,11 +920,13 @@ function makeTile(stream, label, local) {
   let vol = 1;
   try { const sv = parseFloat(localStorage.getItem('dc-vol')); if (!isNaN(sv)) vol = Math.min(1, Math.max(0, sv)); } catch (e) {}
   v.volume = vol;
-  d.insertAdjacentHTML('beforeend', `<div class="ov bar absolute bottom-0 inset-x-0 flex items-center gap-3 px-3 pt-8 text-white text-xs" style="background:linear-gradient(transparent,rgba(0,0,0,.85));padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))">
+  d.insertAdjacentHTML('beforeend', `<div class="ov bar absolute bottom-0 inset-x-0 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-8 text-white text-xs" style="background:linear-gradient(transparent,rgba(0,0,0,.85));padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))">
     <button data-a="vmute" class="vico text-xl leading-none">🔊</button>
-    <input type="range" class="vol" min="0" max="100" step="1" value="${Math.round(vol * 100)}" style="width:min(40%,160px);accent-color:#5865f2">
+    <input type="range" class="vol" min="0" max="100" step="1" value="${Math.round(vol * 100)}" style="width:min(26%,130px);accent-color:#5865f2">
     <span class="vpct w-9 text-right">${Math.round(vol * 100)}%</span>
     <span class="flex-1"></span>
+    <button class="${btn} tmic" data-a="mic" title="Mikrofon">🎤</button>
+    <button class="${btn} tdeaf" data-a="deaf" title="Hoparlör">🎧</button>
     <button class="${btn}" data-a="fill">↔ Doldur</button>
     <button class="${btn}" data-a="fs">⛶ Tam ekran</button></div>`);
   d.insertBefore(v, d.firstChild);
@@ -964,6 +968,8 @@ function makeTile(stream, label, local) {
       const a = b.dataset.a;
       if (a === 'fs') { isFS() ? exit(false) : enter(); }
       else if (a === 'vmute') setVol(v.volume === 0 ? lastVol : 0);
+      else if (a === 'mic') toggleMute();
+      else if (a === 'deaf') toggleDeaf();
       else if (a === 'fill') { const f = d.classList.toggle('fill'); b.textContent = f ? '↔ Sığdır' : '↔ Doldur'; }
       fsb(); flash(); return;
     }
@@ -1001,7 +1007,7 @@ function renderStreams() {
     });
   }
   for (const k in els) if (!live.has(k)) { els[k].node.remove(); delete els[k]; }
-  $('stage').classList.toggle('hidden', !$('stage').children.length); applySink(); applyDeaf();
+  $('stage').classList.toggle('hidden', !$('stage').children.length); applySink(); applyDeaf(); updateAudioUI();
 }
 
 /* ---------- Ayarlar ---------- */
