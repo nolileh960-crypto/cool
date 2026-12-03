@@ -6,7 +6,7 @@
    isim değişince sadece onu güncellemen yeterli.
 
    Ortam değişkenleri (hepsi isteğe bağlı):
-     APP_NAME         görünen ad            (varsayılan: "cool Topluluk")
+     APP_NAME         görünen ad            (varsayılan: "Vexa")
      CONTACT_EMAIL    iletişim / KVKK e-postası (varsayılan: OWNER_EMAIL)
      CONTROLLER_NAME  veri sorumlusunun adı-soyadı veya unvanı
      POLICY_DATE      "Son güncelleme" tarihi
@@ -15,7 +15,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 
 module.exports = function mountLegal(app, ctx) {
   const { db, io, getServers, userByToken, bcrypt, save, isOwner, limiter, purgeUser } = ctx;
-  const NAME = esc(process.env.APP_NAME || 'cool Topluluk');
+  const NAME = esc(process.env.APP_NAME || 'Vexa');
   const MAIL = esc(process.env.CONTACT_EMAIL || process.env.OWNER_EMAIL || 'iletisim@example.com');
   const WHO = esc(process.env.CONTROLLER_NAME || '[Ad Soyad / Unvan]');
   const DATE = esc(process.env.POLICY_DATE || '3 Aralık 2026');

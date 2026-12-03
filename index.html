@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>cool Topluluk – Ücretsiz Sohbet, Sesli Sohbet ve Ekran Paylaşımı</title>
-<meta name="description" content="cool Topluluk: arkadaşlarınla ücretsiz sohbet et, sesli konuş, ekran paylaş. Sunucu kur, davet koduyla arkadaşlarını çağır. Telefon ve bilgisayarda çalışır.">
+<title>Vexa – Ücretsiz Sohbet, Sesli Sohbet ve Ekran Paylaşımı</title>
+<meta name="description" content="Vexa: arkadaşlarınla ücretsiz sohbet et, sesli konuş, ekran paylaş. Sunucu kur, davet koduyla arkadaşlarını çağır. Telefon ve bilgisayarda çalışır.">
 <link rel="canonical" href="https://cool-n70h.onrender.com/">
 <meta name="robots" content="index,follow">
-<meta property="og:type" content="website"><meta property="og:site_name" content="cool Topluluk"><meta property="og:locale" content="tr_TR">
-<meta property="og:title" content="cool Topluluk – Ücretsiz Sohbet ve Sesli Sohbet"><meta property="og:description" content="Arkadaşlarınla sohbet et, sesli konuş, ekran paylaş. Ücretsiz, telefon ve bilgisayarda."><meta property="og:url" content="https://cool-n70h.onrender.com/">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"cool Topluluk","alternateName":"cool","url":"https://cool-n70h.onrender.com/","inLanguage":"tr"}</script>
+<meta property="og:type" content="website"><meta property="og:site_name" content="Vexa"><meta property="og:locale" content="tr_TR">
+<meta property="og:title" content="Vexa – Ücretsiz Sohbet ve Sesli Sohbet"><meta property="og:description" content="Arkadaşlarınla sohbet et, sesli konuş, ekran paylaş. Ücretsiz, telefon ve bilgisayarda."><meta property="og:url" content="https://cool-n70h.onrender.com/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Vexa","alternateName":"Vexa","url":"https://cool-n70h.onrender.com/","inLanguage":"tr"}</script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
@@ -79,8 +79,8 @@ body.h-screen{height:100vh;height:100dvh}
 <!-- GİRİŞ / KAYIT -->
 <div id="login-modal" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 overflow-y-auto">
   <div class="bg-[#2b2d31] text-white p-6 rounded-xl shadow-2xl w-full max-w-sm space-y-3 fade">
-    <h1 class="text-2xl font-extrabold text-center">cool'a hoş geldin</h1>
-    <p class="text-xs text-gray-300 text-center">cool Topluluk: arkadaşlarınla ücretsiz sohbet et, sesli konuş ve ekran paylaş.</p>
+    <h1 class="text-2xl font-extrabold text-center">Vexa'ya hoş geldin</h1>
+    <p class="text-xs text-gray-300 text-center">Vexa: arkadaşlarınla ücretsiz sohbet et, sesli konuş ve ekran paylaş.</p>
     <div id="step-auth" class="space-y-3">
       <div class="flex rounded bg-[#1e1f22] p-1 text-sm font-semibold">
         <button id="tab-login" onclick="setMode('login')" class="flex-1 py-1.5 rounded">Giriş</button>
@@ -90,6 +90,7 @@ body.h-screen{height:100vh;height:100dvh}
       <input id="f-user-in" type="text" maxlength="24" placeholder="Kullanıcı adı" class="hidden select-text w-full p-2.5 rounded bg-[#1e1f22] text-white outline-none focus:ring-2 focus:ring-[#5865f2] text-sm">
       <input id="f-pass" type="password" autocomplete="current-password" placeholder="Şifre (en az 8 karakter)" class="select-text w-full p-2.5 rounded bg-[#1e1f22] text-white outline-none focus:ring-2 focus:ring-[#5865f2] text-sm">
       <label class="flex items-center gap-2 text-xs text-gray-300"><input id="f-remember" type="checkbox" checked class="accent-[#5865f2]"> Beni hatırla</label>
+      <label id="consent-box" class="hidden flex items-start gap-2 text-xs text-gray-300"><input id="f-consent" type="checkbox" class="accent-[#5865f2] mt-0.5"><span><a href="/gizlilik" target="_blank" class="underline">Gizlilik</a> ve <a href="/guvenlik" target="_blank" class="underline">Güvenlik Politikası</a>’nı okudum, kabul ediyorum.</span></label>
       <div id="ts-box" class="hidden"></div>
       <button id="auth-go" onclick="authGo()" class="w-full bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 py-2.5 rounded font-semibold text-sm transition">Giriş yap</button>
       <button onclick="forgotGo()" class="text-xs text-gray-400 hover:text-white underline">Şifremi unuttum</button>
@@ -106,6 +107,7 @@ body.h-screen{height:100vh;height:100dvh}
       <button onclick="resetGo()" class="w-full bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 py-2.5 rounded font-semibold text-sm transition">Şifreyi değiştir</button>
     </div>
     <div id="login-err" class="text-xs text-red-400 hidden"></div>
+    <div class="text-[11px] text-gray-400 text-center"><a href="/gizlilik" target="_blank" class="underline">Gizlilik</a> · <a href="/guvenlik" target="_blank" class="underline">Güvenlik</a></div>
   </div>
 </div>
 
@@ -184,7 +186,7 @@ body.h-screen{height:100vh;height:100dvh}
 <div id="ctx" class="hidden fixed z-[70] rounded-lg shadow-2xl py-1 text-sm min-w-[200px]" style="background:var(--bg-user);color:var(--text-main)"></div>
 <!-- KURALLAR -->
 <div id="rules-modal" class="hidden fixed inset-0 bg-black/80 z-[56] flex items-center justify-center p-4"><div class="w-full max-w-sm rounded-xl p-5 space-y-3 fade" style="background:var(--bg-sidebar);color:var(--text-main)">
-  <h2 class="font-extrabold text-lg">📜 cool Topluluk Kuralları</h2>
+  <h2 class="font-extrabold text-lg">📜 Vexa Kuralları</h2>
   <ul class="text-sm list-disc pl-5 space-y-1"><li>Küfür, hakaret ve nefret söylemi yok.</li><li>Herkese saygılı ol, spam yapma.</li><li>Kişisel bilgilerini paylaşma.</li></ul>
   <button onclick="acceptRules()" class="w-full bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-2 rounded text-sm font-semibold transition">Okudum, kabul ediyorum</button></div></div>
 <!-- AYARLAR -->
@@ -391,12 +393,13 @@ function avatarHTML(p, cls) {
 }
 const OWN_ST = 'background:linear-gradient(90deg,#f59e0b,#ef4444,#a855f7);color:#fff;box-shadow:0 0 8px rgba(245,158,11,.55)';
 const TAG = p => p.owner ? `<span class="ml-1 text-[9px] font-extrabold px-1.5 py-[1px] rounded align-middle" style="${OWN_ST}">👑 SAHİP</span>` : '';
-const OWN = p => p.owner ? `<div class="mt-0.5"><span class="inline-block text-[10px] font-extrabold px-2 py-[1px] rounded-full" style="${OWN_ST}">👑 cool Sahibi</span></div>` : '';
+const OWN = p => p.owner ? `<div class="mt-0.5"><span class="inline-block text-[10px] font-extrabold px-2 py-[1px] rounded-full" style="${OWN_ST}">👑 Vexa Sahibi</span></div>` : '';
 const authErr = t => { const e = $('login-err'); e.textContent = t; e.classList.toggle('hidden', !t); };
 function setMode(m) {
   mode = m; authErr('');
   $('f-user-in').classList.toggle('hidden', m !== 'register');
   $('ts-box').classList.toggle('hidden', m !== 'register');
+  $('consent-box').classList.toggle('hidden', m !== 'register');
   $('auth-go').textContent = m === 'login' ? 'Giriş yap' : 'Kayıt ol';
   $('tab-login').classList.toggle('bg-[#5865f2]', m === 'login');
   $('tab-register').classList.toggle('bg-[#5865f2]', m === 'register');
@@ -410,8 +413,9 @@ function mountTS() {
 async function authGo() {
   const email = $('f-email').value.trim(), pw = $('f-pass').value; authErr('');
   if (mode === 'login') { const r = await api('login', { email, password: pw, remember: $('f-remember').checked }); return r.error ? authErr(r.error) : startSession(r); }
+  if (!$('f-consent').checked) return authErr('Devam etmek için Gizlilik ve Güvenlik Politikası’nı kabul etmelisin.');
   if (CFG.turnstile && !tsToken) return authErr('Önce robot doğrulamasını tamamla.');
-  const r = await api('register', { email, password: pw, username: $('f-user-in').value.trim(), captcha: tsToken });
+  const r = await api('register', { email, password: pw, username: $('f-user-in').value.trim(), captcha: tsToken, consent: true });
   if (r.error) { if (window.turnstile && tsId !== null) { turnstile.reset(tsId); tsToken = ''; } return authErr(r.error); }
   pendingEmail = email; $('step-auth').classList.add('hidden'); $('step-code').classList.remove('hidden');
 }

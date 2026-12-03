@@ -22,15 +22,15 @@ const io = new Server(server, {
 });
 
 /* ================= Ayarlar (Render > Environment'tan gelir, koda YAZMA) ================= */
-const OWNER = (process.env.OWNER_EMAIL || 'nolileh960@gmail.com').trim().toLowerCase();   // senin e-postan -> "cool sahabi"
+const OWNER = (process.env.OWNER_EMAIL || 'nolileh960@gmail.com').trim().toLowerCase();   // senin e-postan -> "Vexa sahibi"
 const BREVO_KEY = process.env.BREVO_API_KEY || '';                    // e-posta gönderimi
 const MAIL_FROM = process.env.MAIL_FROM || '';                        // Brevo'da doğruladığın gmail
 const TS_SECRET = process.env.TURNSTILE_SECRET || '';                 // robot testi (gizli anahtar)
 const TS_SITE = process.env.TURNSTILE_SITE_KEY || '';                 // robot testi (site anahtarı)
 const DEV = process.env.DEV_LOG === '1';
 // Sahip hesabı: sunucu her açıldığında yoksa otomatik oluşturulur (yeniden kayıt gerekmez).
-// UYARI: Şifreyi Render > Environment > OWNER_PASSWORD olarak girmen daha güvenli; kod herkese açık bir repoda ise aşağıdaki yedek şifreyi sil.
-const OWNER_PASS = process.env.OWNER_PASSWORD || 'EFE153256';
+// OWNER_PASSWORD tanımlı değilse sahip hesabı otomatik oluşturulmaz (normal kayıtla, aynı e-posta ile sahip olursun).
+const OWNER_PASS = process.env.OWNER_PASSWORD || '';   // SADECE Render > Environment'tan gelir, koda yazma
 const OWNER_NAME = process.env.OWNER_USERNAME || 'Efe';                              // sadece yerelde test için
 
 /* ================= Basit dosya veritabanı ================= */
@@ -141,6 +141,13 @@ app.use(rateLimit({ windowMs: 60e3, limit: 300, standardHeaders: true, legacyHea
 const authLim = rateLimit({ windowMs: 15 * 60e3, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Çok fazla deneme. Biraz bekle.' } });
 app.use(express.json({ limit: '10kb' }));
 
+// Gizlilik / güvenlik sayfaları + hesap silme + veri dışa aktarma
+require('./legal')(app, {
+  db, io, getServers: () => servers, userByToken, bcrypt, save, limiter: authLim,
+  isOwner: u => pub(u).owner,
+  purgeUser: id => { if (RURL) { delete lastSaved['user:' + id]; rpipe([['DEL', 'user:' + id]]).catch(() => {}); } }
+});
+
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/api/config', (req, res) => res.json({ turnstile: TS_SITE }));
 app.get('/robots.txt', (q, r) => r.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: https://${q.headers.host}/sitemap.xml\n`));
@@ -179,9 +186,9 @@ async function sendMail(to, code) {
       method: 'POST',
       headers: { 'api-key': BREVO_KEY, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
-        sender: { name: 'cool', email: MAIL_FROM }, to: [{ email: to }],
-        subject: `cool doğrulama kodun: ${code}`,
-        htmlContent: `<div style="font-family:sans-serif"><h2>cool'a hoş geldin 👋</h2><p>Doğrulama kodun:</p><p style="font-size:30px;font-weight:bold;letter-spacing:6px">${code}</p><p>Kod 10 dakika geçerli. Sen istemediysen bu e-postayı yok say.</p></div>`
+        sender: { name: 'Vexa', email: MAIL_FROM }, to: [{ email: to }],
+        subject: `Vexa doğrulama kodun: ${code}`,
+        htmlContent: `<div style="font-family:sans-serif"><h2>Vexa'ya hoş geldin 👋</h2><p>Doğrulama kodun:</p><p style="font-size:30px;font-weight:bold;letter-spacing:6px">${code}</p><p>Kod 10 dakika geçerli. Sen istemediysen bu e-postayı yok say.</p></div>`
       })
     });
     if (!r.ok) console.error('Mail hatası', r.status);
@@ -194,6 +201,7 @@ app.post('/api/register', authLim, async (q, r) => {
     const email = String(q.body.email || '').trim().toLowerCase();
     const username = String(q.body.username || '').trim();
     const pw = String(q.body.password || '');
+    if (q.body.consent !== true) return r.status(400).json({ error: 'Gizlilik ve Güvenlik Politikası’nı kabul etmelisin.' });
     if (!EMAIL_RE.test(email)) return r.status(400).json({ error: 'Geçerli bir e-posta gir.' });
     if (username.length < 2 || username.length > 24) return r.status(400).json({ error: 'Kullanıcı adı 2-24 karakter olmalı.' });
     if (pw.length < 8 || pw.length > 72) return r.status(400).json({ error: 'Şifre en az 8 karakter olmalı.' });
@@ -282,11 +290,11 @@ app.post('/api/email/confirm', authLim, (q, r) => {
 });
 
 /* ================= Sunucu / sohbet / ses ================= */
-const BOT = text => ({ uid: 'bot', username: 'cool Bot', bot: true, av: 0, owner: false, text, time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }) });
+const BOT = text => ({ uid: 'bot', username: 'Vexa Bot', bot: true, av: 0, owner: false, text, time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }) });
 const MAX_VOICE = 4;
 const servers = {
   'ANA-ODA': {
-    id: 'ANA-ODA', name: 'cool Topluluk', icon: 'C',
+    id: 'ANA-ODA', name: 'Vexa Topluluk', icon: 'C',
     channels: [{ id: 'c-hosgeldin', name: 'hoş-geldin', type: 'text' }, { id: 'c-genel', name: 'genel', type: 'text' }, { id: 'v-genel', name: 'Genel', type: 'voice' }],
     messages: { 'c-hosgeldin': [BOT('📜 Kurallar: küfür, hakaret ve nefret söylemi yok. Herkese saygılı ol, spam yapma, kişisel bilgi paylaşma. Kuralları kabul eden herkes #genel kanalında yazabilir.')], 'c-genel': [] }, voiceUsers: {}, members: {}
   }
@@ -362,7 +370,7 @@ io.on('connection', socket => {
     srv.members[socket.id] = pub(U());
     if (srv.id === 'ANA-ODA' && !U().welcomed) {
       U().welcomed = true; save();
-      const m = BOT(`Hoş geldin ${U().username}! 👋 cool Topluluk'a katıldın. Kuralları kabul edince sohbete yazabilirsin.`), L = srv.messages['c-hosgeldin'];
+      const m = BOT(`Hoş geldin ${U().username}! 👋 Vexa'ya katıldın. Kuralları kabul edince sohbete yazabilirsin.`), L = srv.messages['c-hosgeldin'];
       L.push(m); if (L.length > 60) L.splice(1, 1);
       socket.to(sid).emit('new-message', { channelId: 'c-hosgeldin', msg: m });
     }
@@ -439,7 +447,7 @@ io.on('connection', socket => {
     cb({ me: mine(u) });
   });
 
-  // Moderasyon: sunucu sahibi (veya cool sahibi) at / yasakla / sustur
+  // Moderasyon: sunucu sahibi (veya Vexa sahibi) at / yasakla / sustur
   socket.on('mod', ({ uid, act } = {}, cb) => {
     cb = ack(cb); const srv = S();
     if (!srv || !rl(socket, 'mod', 10, 60e3)) return cb({ error: 'Biraz yavaş ol.' });
@@ -505,7 +513,7 @@ io.on('connection', socket => {
 process.on('unhandledRejection', e => console.error('Hata:', e && e.message));
 const PORT = process.env.PORT || 3000;
 async function seedOwner() {
-  if (!OWNER || findEmail(OWNER)) return;
+  if (!OWNER || !OWNER_PASS || findEmail(OWNER)) return;
   let name = OWNER_NAME, n = 1;
   while (nameTaken(name)) name = OWNER_NAME + (++n);
   const id = crypto.randomBytes(8).toString('hex');
