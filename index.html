@@ -242,7 +242,7 @@ body.h-screen{height:100vh;height:100dvh}
         </div>
         <div class="flex gap-1.5">
           <select id="quality-select" onchange="qualityChanged()" class="flex-1 min-w-0 text-[11px] p-1.5 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
-            <option value="1080p60" selected>1080p 60 FPS (10 Mbps)</option>
+            <option value="1080p60" selected>1080p 60 FPS (8 Mbps)</option>
             <option value="4k60">4K 60 FPS (15 Mbps – upload'a bağlı)</option>
           </select>
           <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
@@ -311,7 +311,7 @@ let me = 'Mentality', srv = null, activeText = null, voiceCh = null;
 let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf = false;
 const pcs = {}, remote = {}, els = {};
 const Q = {
-  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 10e6, min: 3e6, start: 7e6 },
+  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 8e6, min: 2e6, start: 6e6 },
   '4k60': { w: 3840, h: 2160, fps: 60, bps: 15e6, min: 6e6, start: 12e6 }
 };
 let joined = [];
