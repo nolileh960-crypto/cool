@@ -250,6 +250,7 @@ body.h-screen{height:100vh;height:100dvh}
             <option value="4k60">4K 60 FPS (20 Mbps)</option>
           </select>
           <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
+          <button onclick="toggleStats()" title="Canlı bağlantı istatistikleri" class="bg-gray-600/50 hover:bg-gray-600 active:scale-95 text-white py-1.5 px-2 rounded text-[11px] transition">📊</button>
         </div>
       </div>
       <div class="flex items-center justify-between px-1">
@@ -893,6 +894,52 @@ async function qualityChanged() {
   for (const id in pcs) tune(pcs[id].pc);
 }
 
+/* ---------- Canlı istatistik (📊): fps / çözünürlük / bitrate / sınırlama nedeni ---------- */
+let statsT = null;
+const mb = b => (b / 1e6).toFixed(1) + ' Mbps';
+async function statsTick() {
+  const box = $('stats-box'); if (!box) return;
+  const out = [];
+  for (const id in pcs) {
+    const st = pcs[id], who = (voiceUsers[id] && voiceUsers[id].username) || id.slice(0, 5);
+    let rep; try { rep = await st.pc.getStats(); } catch (e) { continue; }
+    const all = {}; rep.forEach(r => (all[r.id] = r));
+    const prev = st.sp || (st.sp = {}); const cur = {};
+    let line = [];
+    rep.forEach(r => {
+      const codec = r.codecId && all[r.codecId] ? String(all[r.codecId].mimeType || '').replace('video/', '') : '';
+      if (r.type === 'outbound-rtp' && r.kind === 'video' && r.frameWidth) {
+        cur[r.id] = { b: r.bytesSent, t: r.timestamp };
+        const p = prev[r.id], kbps = p && r.timestamp > p.t ? (r.bytesSent - p.b) * 8 / ((r.timestamp - p.t) / 1000) : 0;
+        line.push(`GÖNDER ${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond || 0)}fps ${mb(kbps)} ${codec}\n  kodlayıcı: ${r.encoderImplementation || '?'}${r.powerEfficientEncoder ? ' (donanım)' : ''} | sınır: ${r.qualityLimitationReason || 'yok'}`);
+      }
+      if (r.type === 'inbound-rtp' && r.kind === 'video' && r.frameWidth) {
+        cur[r.id] = { b: r.bytesReceived, t: r.timestamp };
+        const p = prev[r.id], kbps = p && r.timestamp > p.t ? (r.bytesReceived - p.b) * 8 / ((r.timestamp - p.t) / 1000) : 0;
+        const jb = r.jitterBufferEmittedCount ? Math.round(r.jitterBufferDelay / r.jitterBufferEmittedCount * 1000) : 0;
+        line.push(`AL ${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond || 0)}fps ${mb(kbps)} ${codec}\n  çözücü: ${r.decoderImplementation || '?'}${r.powerEfficientDecoder ? ' (donanım)' : ''} | kayıp paket: ${r.packetsLost || 0} | atılan kare: ${r.framesDropped || 0} | donma: ${r.freezeCount || 0} | tampon: ${jb}ms`);
+      }
+    });
+    st.sp = cur;
+    let pair = null;
+    rep.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = all[r.selectedCandidatePairId]; });
+    if (!pair) rep.forEach(r => { if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) pair = r; });
+    let net = '';
+    if (pair) {
+      const lc = all[pair.localCandidateId], rc = all[pair.remoteCandidateId];
+      const route = [lc && lc.candidateType, rc && rc.candidateType].includes('relay') ? 'RELAY (yavaş yol)' : 'doğrudan';
+      net = `  ağ: ${route} | gecikme: ${Math.round((pair.currentRoundTripTime || 0) * 1000)}ms` + (pair.availableOutgoingBitrate ? ` | tahmini üst hız: ${mb(pair.availableOutgoingBitrate)}` : '');
+    }
+    if (line.length) out.push(`[${who}]\n${line.join('\n')}${net ? '\n' + net : ''}`);
+  }
+  box.textContent = out.length ? out.join('\n\n') : 'Henüz video akışı yok. Biri ekran paylaşınca burada görünür.';
+}
+function toggleStats() {
+  const box = $('stats-box');
+  if (statsT) { clearInterval(statsT); statsT = null; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden'); statsTick(); statsT = setInterval(statsTick, 1000);
+}
+
 /* ---------- Yayın oynatıcıları ---------- */
 function makeTile(stream, label, local) {
   if (local) {
@@ -1195,5 +1242,6 @@ function onRotate() {
 mqL.addEventListener ? mqL.addEventListener('change', onRotate) : mqL.addListener(onRotate);
 updateAudioUI();
 </script>
+<div id="stats-box" class="hidden fixed left-2 bottom-2 z-[90] max-w-[94vw] text-[10px] leading-snug font-mono p-2 rounded bg-black/85 text-green-300 whitespace-pre-wrap pointer-events-none"></div>
 </body>
 </html>
