@@ -242,6 +242,7 @@ body.h-screen{height:100vh;height:100dvh}
         </div>
         <div class="flex gap-1.5">
           <select id="quality-select" onchange="qualityChanged()" class="flex-1 min-w-0 text-[11px] p-1.5 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
+            <option value="720p60">720p 60 FPS (6 Mbps) – telefon için en akıcı</option>
             <option value="1080p60" selected>1080p 60 FPS (8 Mbps)</option>
             <option value="4k60">4K 60 FPS (15 Mbps – upload'a bağlı)</option>
           </select>
@@ -311,6 +312,7 @@ let me = 'Mentality', srv = null, activeText = null, voiceCh = null;
 let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf = false;
 const pcs = {}, remote = {}, els = {};
 const Q = {
+  '720p60': { w: 1280, h: 720, fps: 60, bps: 6e6, min: 1.5e6, start: 4e6 },
   '1080p60': { w: 1920, h: 1080, fps: 60, bps: 8e6, min: 2e6, start: 6e6 },
   '4k60': { w: 3840, h: 2160, fps: 60, bps: 15e6, min: 6e6, start: 12e6 }
 };
@@ -712,7 +714,7 @@ async function tune(pc) {
     try {
       const p = s.getParameters();
       if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-      Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: q.fps, scaleResolutionDownBy: 1, priority: 'high', networkPriority: 'high' });
+      Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: q.fps, priority: 'high', networkPriority: 'high' });
       p.degradationPreference = 'maintain-framerate';
       await s.setParameters(p);
     } catch (e) {}
@@ -741,7 +743,7 @@ function getPC(id) {
   };
   pc.onicecandidate = e => { if (e.candidate) socket.emit('signal', { to: id, signal: { candidate: e.candidate } }); };
   pc.ontrack = e => {
-    try { const vid = e.track.kind === 'video'; e.receiver.jitterBufferTarget = vid ? 40 : 60; e.receiver.playoutDelayHint = vid ? 0.04 : 0.06; } catch (x) {}
+    try { const vid = e.track.kind === 'video'; e.receiver.jitterBufferTarget = vid ? 150 : 80; e.receiver.playoutDelayHint = vid ? 0.15 : 0.08; } catch (x) {}
     const s = e.streams[0]; if (!s) return;
     if (e.track.kind === 'audio') watch(id + ':' + e.track.id, e.track, id, s.id);
     if (!remote[id]) remote[id] = new Map();
