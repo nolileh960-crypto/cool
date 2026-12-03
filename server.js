@@ -170,15 +170,17 @@ const pending = new Map();
 setInterval(() => { const n = Date.now(); for (const [k, v] of pending) if (v.exp < n) pending.delete(k); }, 60e3);
 
 async function captchaOk(token, ip) {
-  if (!TS_SECRET) return DEV;
+  if (!TS_SECRET) { console.error('TURNSTILE_SECRET tanımlı değil!'); return DEV; }
   if (!token) return false;
   try {
     const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ secret: TS_SECRET, response: String(token), remoteip: ip || '' })
     });
-    return !!(await r.json()).success;
-  } catch (e) { return false; }
+    const j = await r.json();
+    if (!j.success) console.error('Turnstile reddetti:', JSON.stringify(j['error-codes'] || j));
+    return !!j.success;
+  } catch (e) { console.error('Turnstile istek hatası:', e.message); return false; }
 }
 async function sendMail(to, code) {
   if (!BREVO_KEY || !MAIL_FROM) { if (DEV) { console.log('[DEV] kod', to, code); return true; } return false; }
