@@ -909,15 +909,17 @@ async function statsTick() {
     rep.forEach(r => {
       const codec = r.codecId && all[r.codecId] ? String(all[r.codecId].mimeType || '').replace('video/', '') : '';
       if (r.type === 'outbound-rtp' && r.kind === 'video' && r.frameWidth) {
-        cur[r.id] = { b: r.bytesSent, t: r.timestamp };
-        const p = prev[r.id], kbps = p && r.timestamp > p.t ? (r.bytesSent - p.b) * 8 / ((r.timestamp - p.t) / 1000) : 0;
-        line.push(`GÖNDER ${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond || 0)}fps ${mb(kbps)} ${codec}\n  kodlayıcı: ${r.encoderImplementation || '?'}${r.powerEfficientEncoder ? ' (donanım)' : ''} | sınır: ${r.qualityLimitationReason || 'yok'}`);
+        cur[r.id] = { b: r.bytesSent, t: r.timestamp, fe: r.framesEncoded, te: r.totalEncodeTime };
+        const p = prev[r.id], ok = p && r.timestamp > p.t, kbps = ok ? (r.bytesSent - p.b) * 8 / ((r.timestamp - p.t) / 1000) : 0;
+        const encMs = ok && r.framesEncoded > p.fe && r.totalEncodeTime != null ? ((r.totalEncodeTime - p.te) / (r.framesEncoded - p.fe) * 1000).toFixed(1) : '…';
+        const src = r.mediaSourceId && all[r.mediaSourceId], srcFps = src && src.framesPerSecond != null ? Math.round(src.framesPerSecond) : '?';
+        line.push(`GÖNDER ${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond || 0)}fps ${ok ? mb(kbps) : '…'} ${codec}\n  ekrandan gelen: ${srcFps}fps | kodlama: ${encMs}ms/kare (60fps için <16 olmalı)\n  kodlayıcı: ${r.encoderImplementation || '?'}${r.powerEfficientEncoder ? ' (donanım)' : ' (YAZILIM)'} | sınır: ${r.qualityLimitationReason || 'yok'}`);
       }
       if (r.type === 'inbound-rtp' && r.kind === 'video' && r.frameWidth) {
         cur[r.id] = { b: r.bytesReceived, t: r.timestamp };
-        const p = prev[r.id], kbps = p && r.timestamp > p.t ? (r.bytesReceived - p.b) * 8 / ((r.timestamp - p.t) / 1000) : 0;
+        const p = prev[r.id], ok = p && r.timestamp > p.t, kbps = ok ? (r.bytesReceived - p.b) * 8 / ((r.timestamp - p.t) / 1000) : 0;
         const jb = r.jitterBufferEmittedCount ? Math.round(r.jitterBufferDelay / r.jitterBufferEmittedCount * 1000) : 0;
-        line.push(`AL ${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond || 0)}fps ${mb(kbps)} ${codec}\n  çözücü: ${r.decoderImplementation || '?'}${r.powerEfficientDecoder ? ' (donanım)' : ''} | kayıp paket: ${r.packetsLost || 0} | atılan kare: ${r.framesDropped || 0} | donma: ${r.freezeCount || 0} | tampon: ${jb}ms`);
+        line.push(`AL ${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond || 0)}fps ${ok ? mb(kbps) : '…'} ${codec}\n  çözücü: ${r.decoderImplementation || '?'}${r.powerEfficientDecoder ? ' (donanım)' : ' (YAZILIM)'} | kayıp paket: ${r.packetsLost || 0} | atılan kare: ${r.framesDropped || 0} | donma: ${r.freezeCount || 0} | tampon: ${jb}ms`);
       }
     });
     st.sp = cur;
