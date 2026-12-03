@@ -801,6 +801,7 @@ async function joinVoice(chId) {
       : 'Mikrofon açılamadı (' + (n || 'bilinmeyen hata') + '). Dinleyici olarak katıldın.';
     muted = true; updateAudioUI();
   }
+  await autoSink();
   socket.emit('join-voice', { channelId: chId }, res => {
     if (res.error) { if (mic) mic.getTracks().forEach(t => t.stop()); mic = null; return toast(res.error); }
     voiceCh = chId;
@@ -1055,7 +1056,25 @@ async function setMic(id) {
     o.stop(); mic = n; unwatch(w => w.peer === socket.id); watch('me', t, socket.id, null);
   } catch (e) { toast('Mikrofon değiştirilemedi.'); }
 }
-function applySink() { if (!SINK_ID) return; for (const k in els) { const m = els[k].media; if (m && m.setSinkId) m.setSinkId(SINK_ID).catch(() => {}); } }
+// Telefonda kulaklık takılıysa sesi otomatik oraya yönlendir (kayıtlı hoparlör seçimi yoksa)
+let AUTO_SINK = '';
+const HEAD_RE = /bluetooth|headset|headphone|earphone|earbud|buds|airpods|wired|kulakl|usb/i;
+async function autoSink() {
+  if (SINK_ID || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices || !('setSinkId' in HTMLMediaElement.prototype)) return;
+  try {
+    const h = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && HEAD_RE.test(d.label || ''));
+    AUTO_SINK = h ? h.deviceId : '';
+  } catch (e) {}
+  applySink();
+}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', autoSink);
+function applySink() {
+  const id = SINK_ID || AUTO_SINK;
+  for (const k in els) {
+    const m = els[k].media;
+    if (m && m.setSinkId && m._sink !== id) { m._sink = id; m.setSinkId(id).catch(() => { m._sink = undefined; }); }
+  }
+}
 function setSink(id) { SINK_ID = id; try { localStorage.setItem('cool-sink', id); } catch (e) {} applySink(); }
 
 /* ---------- Mağaza (çerçeve / isim plakası / profil efekti) ---------- */
