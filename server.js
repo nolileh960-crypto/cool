@@ -22,7 +22,7 @@ const io = new Server(server, {
 });
 
 /* ================= Ayarlar (Render > Environment'tan gelir, koda YAZMA) ================= */
-const OWNER = (process.env.OWNER_EMAIL || 'nolileh690@gmail.com').trim().toLowerCase();   // senin e-postan -> "Vexa sahibi"
+const OWNER = (process.env.OWNER_EMAIL || 'nolileh960@gmail.com').trim().toLowerCase();   // senin e-postan -> "Vexa sahibi"
 const BREVO_KEY = process.env.BREVO_API_KEY || '';                    // e-posta gönderimi
 const MAIL_FROM = process.env.MAIL_FROM || '';                        // Brevo'da doğruladığın gmail
 const TS_SECRET = process.env.TURNSTILE_SECRET || '';                 // robot testi (gizli anahtar)
@@ -412,6 +412,13 @@ io.on('connection', socket => {
     if (!rl(socket, 'prof', 6, 60e3)) return cb({ error: 'Biraz yavaş ol.' });
     const u = U(); d = d || {};
     const okImg = x => typeof x === 'string' && x.length <= 220000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
+    if (d.username !== undefined && String(d.username).trim() !== u.username) {
+      const nn = String(d.username).trim();
+      if (nn.length < 2 || nn.length > 24) return cb({ error: 'Kullanıcı adı 2-24 karakter olmalı.' });
+      if (Object.values(db.users).some(x => x.id !== u.id && x.username.toLowerCase() === nn.toLowerCase())) return cb({ error: 'Bu kullanıcı adı alınmış.' });
+      u.username = nn;
+      for (const id in servers) for (const cid in servers[id].messages) for (const m of servers[id].messages[cid]) if (m.uid === u.id) m.username = nn;
+    }
     if (d.bio !== undefined) u.bio = String(d.bio).slice(0, 190);
     if (['online', 'idle', 'dnd', 'invisible'].includes(d.status)) u.status = d.status;
     if (d.game !== undefined) u.game = String(d.game).slice(0, 40);

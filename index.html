@@ -165,6 +165,7 @@ body.h-screen{height:100vh;height:100dvh}
       <label class="ibtn cursor-pointer px-2 py-1.5 rounded border border-gray-500/40">Duvar kağıdı<input type="file" accept="image/*" class="hidden" onchange="pickImg(this,'wall')"></label>
       <button onclick="peClear('wall')" class="ibtn px-2 py-1.5 rounded border border-gray-500/40">Kaldır</button>
     </div>
+    <input id="pe-name" maxlength="24" placeholder="Kullanıcı adı" class="select-text w-full p-2 rounded outline-none text-sm" style="background:var(--bg-input);color:var(--text-main)">
     <textarea id="pe-bio" maxlength="190" rows="3" placeholder="Hakkımda" class="select-text w-full p-2 rounded outline-none text-sm" style="background:var(--bg-input);color:var(--text-main)"></textarea>
     <div class="flex gap-2">
       <button onclick="saveProfile()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-2 rounded text-sm font-semibold transition">Kaydet</button>
@@ -492,7 +493,7 @@ function peRender() {
   $('pe-av').innerHTML = a ? `<img src="${a}" class="w-14 h-14 rounded-full object-cover">` : avatarHTML({ username: ME.username }, 'w-14 h-14 text-xl');
 }
 function openProfileEdit() {
-  pe.avatar = undefined; pe.banner = undefined; pe.wall = undefined; $('pe-bio').value = ME.bio || ''; peRender();
+  pe.avatar = undefined; pe.banner = undefined; pe.wall = undefined; $('pe-bio').value = ME.bio || ''; $('pe-name').value = ME.username || ''; peRender();
   $('pe-admin').classList.toggle('hidden', !ME.owner); $('profile-edit').classList.remove('hidden');
 }
 async function pickImg(inp, k) {
@@ -502,7 +503,7 @@ async function pickImg(inp, k) {
 }
 function peClear(k) { pe[k] = null; peRender(); }
 function saveProfile() {
-  socket.emit('update-profile', { bio: $('pe-bio').value, avatar: pe.avatar, banner: pe.banner, wall: pe.wall }, r => {
+  socket.emit('update-profile', { username: $('pe-name').value.trim(), bio: $('pe-bio').value, avatar: pe.avatar, banner: pe.banner, wall: pe.wall }, r => {
     if (!r || r.error) return toast((r && r.error) || 'Kaydedilemedi.');
     ME = r.me; updateMeUI(); $('profile-edit').classList.add('hidden'); toast('Profil güncellendi');
   });
