@@ -242,7 +242,9 @@ body.h-screen{height:100vh;height:100dvh}
         </div>
         <div class="flex gap-1.5">
           <select id="quality-select" onchange="qualityChanged()" class="flex-1 min-w-0 text-[11px] p-1.5 rounded outline-none border border-gray-600/40" style="background:var(--bg-input);color:var(--text-main)">
-            <option value="1080p60">1080p 60 FPS (10 Mbps)</option>
+            <option value="720p60">720p 60 FPS (5 Mbps) – en stabil</option>
+            <option value="1080p60" selected>1080p 60 FPS (8 Mbps)</option>
+            <option value="1080p30">1080p 30 FPS (6 Mbps)</option>
             <option value="4k60">4K 60 FPS (20 Mbps)</option>
           </select>
           <button id="share-btn" onclick="toggleShare()" class="flex-1 bg-[#5865f2] hover:bg-[#4752c4] active:scale-95 text-white py-1.5 px-2 rounded text-[11px] font-bold transition">🖥️ Ekran paylaş</button>
@@ -310,7 +312,12 @@ if (NO_SERVER) {
 let me = 'Mentality', srv = null, activeText = null, voiceCh = null;
 let voiceUsers = {}, members = {}, mic = null, scr = null, muted = false, deaf = false;
 const pcs = {}, remote = {}, els = {};
-const Q = { '1080p60': { w: 1920, h: 1080, bps: 10e6, min: 5e6, start: 9e6 }, '4k60': { w: 3840, h: 2160, bps: 20e6, min: 9e6, start: 15e6 } };
+const Q = {
+  '720p60': { w: 1280, h: 720, fps: 60, bps: 5e6, min: 1e6, start: 3e6 },
+  '1080p60': { w: 1920, h: 1080, fps: 60, bps: 8e6, min: 1.5e6, start: 4e6 },
+  '1080p30': { w: 1920, h: 1080, fps: 30, bps: 6e6, min: 1e6, start: 3e6 },
+  '4k60': { w: 3840, h: 2160, fps: 60, bps: 20e6, min: 3e6, start: 8e6 }
+};
 let joined = [];
 try { joined = JSON.parse(localStorage.getItem('dc-servers') || '[]'); } catch (e) {}
 
@@ -438,7 +445,7 @@ function enterApp() {
   socket.auth = { token: TOK }; socket.connect();
   joinServer('ANA-ODA', err => {
     if (err) return authErr(err);
-    $('login-modal').classList.add('hidden'); updateMeUI(); SFX.join(); if (!ME.rules) $('rules-modal').classList.remove('hidden');
+    $('login-modal').classList.add('hidden'); updateMeUI(); restoreProfile(); SFX.join(); if (!ME.rules) $('rules-modal').classList.remove('hidden');
   });
 }
 function updateMeUI() { me = ME.username; $('my-name').innerHTML = esc(ME.username) + OWN(ME); $('my-avatar').innerHTML = avatarHTML(ME); $('my-st').textContent = ME.game ? '🎮 ' + ME.game : L(ST_LBL[ME.status || 'online']); applyWall(); }
@@ -485,10 +492,33 @@ async function pickImg(inp, k) {
   catch (e) { toast('Görsel okunamadı.'); }
 }
 function peClear(k) { pe[k] = null; peRender(); }
+const PBK = () => 'cool-pbk-' + (ME && ME.id);
+function backupProfile(d) {
+  try {
+    const o = JSON.parse(localStorage.getItem(PBK()) || '{}');
+    ['avatar', 'banner', 'wall'].forEach(k => { if (d[k] !== undefined) o[k] = d[k]; });
+    if (d.bio !== undefined) o.bio = d.bio;
+    localStorage.setItem(PBK(), JSON.stringify(o));
+  } catch (e) {}
+}
+function restoreProfile() {
+  try {
+    const o = JSON.parse(localStorage.getItem(PBK()) || 'null'); if (!o) return;
+    const d = {};
+    if (o.avatar && !ME.av) d.avatar = o.avatar;
+    if (o.banner && !ME.bn) d.banner = o.banner;
+    if (o.wall && !ME.wl) d.wall = o.wall;
+    if (o.bio && !ME.bio) d.bio = o.bio;
+    if (!Object.keys(d).length) return;
+    socket.emit('update-profile', d, r => { if (r && !r.error) { ME = r.me; updateMeUI(); } });
+  } catch (e) {}
+}
 function saveProfile() {
-  socket.emit('update-profile', { bio: $('pe-bio').value, avatar: pe.avatar, banner: pe.banner, wall: pe.wall }, r => {
+  const data = { bio: $('pe-bio').value, avatar: pe.avatar, banner: pe.banner, wall: pe.wall };
+  socket.emit('update-profile', data, r => {
     if (!r || r.error) return toast((r && r.error) || 'Kaydedilemedi.');
-    ME = r.me; updateMeUI(); $('profile-edit').classList.add('hidden'); toast('Profil güncellendi');
+    backupProfile(data);
+    ME = updateMeUI(); $('profile-edit').classList.add('hidden'); toast('Profil güncellendi');
   });
 }
 function showProfile(id) {
@@ -686,8 +716,8 @@ async function tune(pc) {
     try {
       const p = s.getParameters();
       if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-      Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: 60, scaleResolutionDownBy: 1, priority: 'high', networkPriority: 'high' });
-      p.degradationPreference = 'maintain-framerate';
+      Object.assign(p.encodings[0], { maxBitrate: q.bps, maxFramerate: q.fps, scaleResolutionDownBy: 1, priority: 'high', networkPriority: 'high' });
+      p.degradationPreference = 'balanced';
       await s.setParameters(p);
     } catch (e) {}
   }
@@ -838,7 +868,7 @@ async function toggleShare() {
   const q = Q[$('quality-select').value];
   try {
     scr = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } },
+      video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: q.fps } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     });
   } catch (e) { return; }
@@ -867,7 +897,7 @@ function stopShare(silent) {
 async function qualityChanged() {
   if (!scr) return;
   const q = Q[$('quality-select').value];
-  try { await scr.getVideoTracks()[0].applyConstraints({ width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } }); } catch (e) {}
+  try { await scr.getVideoTracks()[0].applyConstraints({ width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.fps, max: q.fps } }); } catch (e) {}
   for (const id in pcs) tune(pcs[id].pc);
 }
 
