@@ -860,7 +860,8 @@ async function toggleShare() {
   try {
     scr = await navigator.mediaDevices.getDisplayMedia({
       video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 60, max: 60 } },
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      // echoCancellation açık: paylaşılan sistem sesine karışan arkadaşın sesi ona geri gitmesin
+      audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: true, restrictOwnAudio: true }
     });
   } catch (e) { return; }
   const v = scr.getVideoTracks()[0];
