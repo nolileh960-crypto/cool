@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="alternate icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/favicon.svg"><meta name="theme-color" content="#5865f2">
 <title>Vexa – Ücretsiz Sohbet, Sesli Sohbet ve Ekran Paylaşımı</title>
 <meta name="description" content="Vexa: arkadaşlarınla ücretsiz sohbet et, sesli konuş, ekran paylaş. Sunucu kur, davet koduyla arkadaşlarını çağır. Telefon ve bilgisayarda çalışır.">
 <link rel="canonical" href="https://cool-n70h.onrender.com/">
@@ -592,6 +593,7 @@ function renderChannels() {
 }
 function selectText(id) { activeText = id; renderChannels(); renderMessages(); closeDrawers(); }
 function msgHTML(m) {
+  if (BLOCKED.has(m.uid)) return '';
   if (!prof[m.uid]) prof[m.uid] = { id: m.uid, username: m.username, owner: m.owner, av: m.av, bn: m.bn || 0, wl: m.wl || 0, eq: m.eq, bio: '' };
   return `<div class="msg flex gap-3 px-2 py-1.5 rounded fade"><div onclick="showProfile('${esc(m.uid)}')" class="cursor-pointer">${avatarHTML({ id: m.uid, username: m.username, av: m.av, eq: m.eq }, 'w-10 h-10 text-base')}</div>
   <div class="min-w-0"><div><span class="font-bold text-sm">${esc(m.username)}</span>${m.bot ? '<span class="ml-1 text-[9px] font-extrabold bg-[#5865f2] text-white px-1 py-[1px] rounded align-middle">BOT</span>' : TAG(m)} <span class="text-[11px]" style="color:var(--text-muted)">${esc(m.time)}</span></div><div class="text-sm break-words">${esc(m.text)}</div></div></div>`;
@@ -834,16 +836,18 @@ function updateAudioUI() {
   $('btn-deaf').classList.toggle('off', deaf);
 }
 function toggleMute() {
+  const my = voiceUsers[socket.id]; if (my && my.forceMuted) return toast('Bir yönetici seni susturdu.');
   if (deaf) { deaf = false; muted = false; } else muted = !muted;
   muted || deaf ? SFX.mute() : SFX.unmute();
   applyMic(); applyDeaf(); updateAudioUI(); emitState();
 }
 function toggleDeaf() {
+  const my = voiceUsers[socket.id]; if (my && my.forceDeaf) return toast('Bir yönetici seni sağırlaştırdı.');
   deaf = !deaf;
   deaf ? SFX.mute() : SFX.unmute();
   applyMic(); applyDeaf(); updateAudioUI(); emitState();
 }
-function applyDeaf() { for (const k in els) if (els[k].media) els[k].media.muted = deaf || els[k].local || localMuted.has(els[k].peer); }
+function applyDeaf() { for (const k in els) if (els[k].media) { const vu = voiceUsers[els[k].peer]; els[k].media.muted = deaf || els[k].local || localMuted.has(els[k].peer) || !!(vu && (BLOCKED.has(vu.id) || vu.forceMuted)); } }
 
 /* ---------- Ekran paylaşımı ---------- */
 async function toggleShare() {
@@ -1074,6 +1078,13 @@ function equip(cat, id) { socket.emit('equip', { cat, id }, r => { if (!r || r.e
 
 /* ---------- Sağ tık / basılı tut menüsü + moderasyon ---------- */
 const localMuted = new Set();
+let BLOCKED = new Set(); try { BLOCKED = new Set(JSON.parse(localStorage.getItem('vexa-blocked') || '[]')); } catch (e) {}
+const saveBlocked = () => { try { localStorage.setItem('vexa-blocked', JSON.stringify([...BLOCKED])); } catch (e) {} };
+function toggleBlock(uid) {
+  BLOCKED.has(uid) ? BLOCKED.delete(uid) : BLOCKED.add(uid); saveBlocked();
+  toast(BLOCKED.has(uid) ? 'Engellendi: mesajları gizlendi, sesi kapatıldı.' : 'Engel kaldırıldı.');
+  renderMessages(); applyDeaf();
+}
 const isAdm = () => ME && (ME.owner || (srv && srv.ownerId === ME.id));
 const hideCtx = () => $('ctx').classList.add('hidden');
 let lp, lpFired = false;
@@ -1082,8 +1093,16 @@ function openCtx(el, x, y) {
   const B = (t, f) => `<button class="block w-full text-left px-3 py-2 hover:bg-[#5865f2] hover:text-white" onclick="hideCtx();${f}">${t}</button>`;
   let h = B('👤 Profili gör', `showProfile('${uid}')`);
   if (sock && !isMe) h += B(localMuted.has(sock) ? '🔊 Sesini aç (bende)' : '🔇 Sustur (sadece bende)', `ctxMute('${sock}')`);
+  if (!isMe && uid !== 'bot') h += B(BLOCKED.has(uid) ? '✅ Engeli kaldır' : '🚫 Engelle', `toggleBlock('${uid}')`);
   if (!isMe && isAdm()) {
-    if (sock) h += B('🤐 Herkes için sustur', `modAct('${uid}','mute')`);
+    const vu = sock && voiceUsers[sock];
+    h += '<div class="my-1 border-t border-gray-500/30"></div><div class="px-3 py-1 text-[10px] font-bold uppercase" style="color:var(--text-muted)">Yönetici</div>';
+    if (vu) {
+      h += B(vu.forceMuted ? '🎤 Susturmayı kaldır' : '🤐 Herkes için sustur', `modAct('${uid}','${vu.forceMuted ? 'unmute' : 'mute'}')`);
+      h += B(vu.forceDeaf ? '🎧 Sağırlaştırmayı kaldır' : '🙉 Sağırlaştır', `modAct('${uid}','${vu.forceDeaf ? 'undeafen' : 'deafen'}')`);
+      h += B('📴 Ses kanalından at', `modAct('${uid}','vkick')`);
+    }
+    h += B('📋 Yasaklıları yönet', 'openBans()');
     h += B('👢 Sunucudan at', `modAct('${uid}','kick')`) + B('⛔ Yasakla', `confirm('Yasaklansın mı?')&&modAct('${uid}','ban')`);
   }
   const c = $('ctx'); c.innerHTML = h; c.classList.remove('hidden');
@@ -1091,6 +1110,18 @@ function openCtx(el, x, y) {
   c.style.top = Math.max(4, Math.min(y, innerHeight - c.offsetHeight - 4)) + 'px';
 }
 function ctxMute(sock) { localMuted.has(sock) ? localMuted.delete(sock) : localMuted.add(sock); applyDeaf(); toast(localMuted.has(sock) ? 'Susturuldu (sadece sende)' : 'Ses açıldı'); }
+function openBans() {
+  socket.emit('list-bans', null, r => {
+    if (!r || r.error) return toast((r && r.error) || 'Yetkin yok.');
+    let o = document.getElementById('bans-ov'); if (o) o.remove();
+    o = document.createElement('div'); o.id = 'bans-ov';
+    o.className = 'fixed inset-0 bg-black/70 z-[80] flex items-center justify-center p-4';
+    o.onclick = e => { if (e.target === o) o.remove(); };
+    o.innerHTML = '<div class="rounded-xl p-4 w-full max-w-sm" style="background:var(--bg-sidebar);color:var(--text-main)"><h3 class="font-extrabold mb-2">⛔ Yasaklılar</h3>' +
+      (r.bans.length ? r.bans.map(b => `<div class="flex items-center justify-between py-1.5 border-b border-gray-500/20"><span>${esc(b.username)}</span><button class="text-xs px-2 py-1 rounded bg-[#5865f2] text-white" onclick="modAct('${esc(b.id)}','unban');this.closest('#bans-ov').remove()">Yasağı kaldır</button></div>`).join('') : '<p class="text-sm" style="color:var(--text-muted)">Yasaklı kimse yok.</p>') + '</div>';
+    document.body.appendChild(o);
+  });
+}
 const modAct = (uid, act) => socket.emit('mod', { uid, act }, r => toast((r && r.error) || 'Tamam'));
 document.addEventListener('contextmenu', e => { const t = e.target.closest('[data-uid]'); if (t && ME) { e.preventDefault(); openCtx(t, e.clientX, e.clientY); } });
 document.addEventListener('touchstart', e => {
@@ -1100,6 +1131,10 @@ document.addEventListener('touchstart', e => {
 ['touchend', 'touchmove', 'touchcancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(lp), { passive: true }));
 document.addEventListener('click', e => { if (lpFired) { lpFired = false; e.stopPropagation(); e.preventDefault(); return; } if (!e.target.closest('#ctx')) hideCtx(); }, true);
 socket.on('kicked', d => { toast(d && d.ban ? 'Bu sunucudan yasaklandın.' : 'Sunucudan atıldın.'); setTimeout(() => location.reload(), 1500); });
+socket.on('force-unmute', () => toast('Susturman kaldırıldı.'));
+socket.on('force-deaf', () => { deaf = true; applyMic(); applyDeaf(); updateAudioUI(); emitState(); toast('Bir yönetici seni sağırlaştırdı.'); });
+socket.on('force-undeaf', () => toast('Sağırlaştırman kaldırıldı.'));
+socket.on('voice-kicked', () => { leaveVoice(); toast('Ses kanalından çıkarıldın.'); });
 socket.on('force-mute', () => { muted = true; applyMic(); updateAudioUI(); emitState(); toast('Bir yönetici seni susturdu.'); });
 function applyWall() {
   const m = $('messages'), w = ME && ME.wl;

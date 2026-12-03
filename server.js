@@ -22,7 +22,7 @@ const io = new Server(server, {
 });
 
 /* ================= Ayarlar (Render > Environment'tan gelir, koda YAZMA) ================= */
-const OWNER = (process.env.OWNER_EMAIL || 'nolileh960@gmail.com').trim().toLowerCase();   // senin e-postan -> "Vexa sahibi"
+const OWNER = (process.env.OWNER_EMAIL || 'nolileh690@gmail.com').trim().toLowerCase();   // senin e-postan -> "Vexa sahibi"
 const BREVO_KEY = process.env.BREVO_API_KEY || '';                    // e-posta gönderimi
 const MAIL_FROM = process.env.MAIL_FROM || '';                        // Brevo'da doğruladığın gmail
 const TS_SECRET = process.env.TURNSTILE_SECRET || '';                 // robot testi (gizli anahtar)
@@ -148,6 +148,7 @@ require('./legal')(app, {
   purgeUser: id => { if (RURL) { delete lastSaved['user:' + id]; rpipe([['DEL', 'user:' + id]]).catch(() => {}); } }
 });
 
+app.get(['/favicon.svg', '/favicon.ico'], (q, r) => r.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'favicon.svg')));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/api/config', (req, res) => res.json({ turnstile: TS_SITE }));
 app.get('/robots.txt', (q, r) => r.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: https://${q.headers.host}/sitemap.xml\n`));
@@ -455,11 +456,33 @@ io.on('connection', socket => {
     const tu = db.users[uid];
     if (!tu || uid === socket.uid || pub(tu).owner || uid === srv.ownerId) return cb({ error: 'Bu kişiye işlem yapılamaz.' });
     const ent = Object.entries(srv.members).find(([, m]) => m.id === uid), t = ent && io.sockets.sockets.get(ent[0]);
-    if (act === 'mute') { if (t) t.emit('force-mute'); return cb({ ok: true }); }
+    const vu = t && srv.voiceUsers[t.id];
+    const refresh = () => io.to(sid).emit('update-voice-users', srv.voiceUsers);
+    if (act === 'mute' || act === 'unmute') {
+      if (!vu) return cb({ error: 'Kullanıcı ses kanalında değil.' });
+      vu.forceMuted = act === 'mute'; if (vu.forceMuted) vu.isMuted = true;
+      t.emit(act === 'mute' ? 'force-mute' : 'force-unmute'); refresh(); return cb({ ok: true });
+    }
+    if (act === 'deafen' || act === 'undeafen') {
+      if (!vu) return cb({ error: 'Kullanıcı ses kanalında değil.' });
+      vu.forceDeaf = act === 'deafen'; if (vu.forceDeaf) vu.isDeafened = true;
+      t.emit(act === 'deafen' ? 'force-deaf' : 'force-undeaf'); refresh(); return cb({ ok: true });
+    }
+    if (act === 'vkick') {
+      if (!vu) return cb({ error: 'Kullanıcı ses kanalında değil.' });
+      delete srv.voiceUsers[t.id]; t.emit('voice-kicked'); refresh(); return cb({ ok: true });
+    }
+    if (act === 'unban') { if (db.bans) delete db.bans[srv.id + ':' + uid]; save(); return cb({ ok: true }); }
     if (act === 'ban') { db.bans = db.bans || {}; db.bans[srv.id + ':' + uid] = 1; save(); }
     else if (act !== 'kick') return cb({ error: 'Geçersiz işlem.' });
     if (t) { t.emit('kicked', { ban: act === 'ban' }); t.disconnect(true); }
     cb({ ok: true });
+  });
+  socket.on('list-bans', (_, cb) => {
+    cb = ack(cb); const srv = S();
+    if (!srv || !(pub(U()).owner || srv.ownerId === socket.uid)) return cb({ error: 'Yetkin yok.' });
+    const pre = srv.id + ':';
+    cb({ bans: Object.keys(db.bans || {}).filter(k => k.startsWith(pre)).map(k => { const u = db.users[k.slice(pre.length)]; return u ? { id: u.id, username: u.username } : null; }).filter(Boolean) });
   });
   socket.on('accept-rules', (_, cb) => { U().rules = true; save(); ack(cb)({ ok: true }); });
 
@@ -488,7 +511,8 @@ io.on('connection', socket => {
     const srv = S();
     if (srv && srv.voiceUsers[socket.id] && rl(socket, 'vs', 30, 10e3)) {
       const { isSharing, isMuted, isDeafened, streamId } = state || {};
-      Object.assign(srv.voiceUsers[socket.id], { isSharing: !!isSharing, isMuted: !!isMuted, isDeafened: !!isDeafened, streamId: typeof streamId === 'string' ? streamId.slice(0, 80) : null });
+      const vu = srv.voiceUsers[socket.id];
+      Object.assign(vu, { isSharing: !!isSharing, isMuted: !!isMuted || !!vu.forceMuted, isDeafened: !!isDeafened || !!vu.forceDeaf, streamId: typeof streamId === 'string' ? streamId.slice(0, 80) : null });
       io.to(sid).emit('update-voice-users', srv.voiceUsers);
     }
   });
@@ -520,6 +544,19 @@ async function seedOwner() {
   db.users[id] = { id, email: OWNER, username: name, pass: await bcrypt.hash(OWNER_PASS.slice(0, 72), 10), avatar: '', banner: '', bio: '', avatarV: 0, bannerV: 0, created: Date.now(), rules: true };
   save(); console.log('Sahip hesabı oluşturuldu:', OWNER);
 }
+// Ek hesaplar (arkadaşlar vb.): Render > Environment > SEED_USERS = e-posta|kullanıcıadı|şifre;e-posta2|ad2|şifre2
+// Hesap yoksa açılışta oluşturulur (e-posta kodu gerekmez). Şifre koda yazılmaz.
+async function seedExtra() {
+  for (const part of String(process.env.SEED_USERS || '').split(';')) {
+    const [e, n, ...pw] = part.split('|'), email = String(e || '').trim().toLowerCase(), pass = pw.join('|');
+    if (!EMAIL_RE.test(email) || !n || pass.length < 8 || findEmail(email)) continue;
+    let name = n.trim().slice(0, 24), i = 1;
+    while (nameTaken(name)) name = n.trim().slice(0, 20) + (++i);
+    const id = crypto.randomBytes(8).toString('hex');
+    db.users[id] = { id, email, username: name, pass: await bcrypt.hash(pass.slice(0, 72), 10), avatar: '', banner: '', bio: '', avatarV: 0, bannerV: 0, created: Date.now(), rules: true };
+    save(); console.log('Hesap oluşturuldu:', email);
+  }
+}
 function restoreServers() {
   for (const id in db.servers) {
     const o = db.servers[id]; if (!o || !o.channels) continue;
@@ -531,4 +568,4 @@ function restoreServers() {
 const SELF = (process.env.SELF_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
 if (SELF) setInterval(() => fetch(SELF + '/healthz').catch(() => {}), 5 * 60e3);
 app.get('/healthz', (q, r) => r.send('ok'));
-loadDB().then(restoreServers).then(seedOwner).then(() => server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`)));
+loadDB().then(restoreServers).then(seedOwner).then(seedExtra).then(() => server.listen(PORT, '0.0.0.0', () => console.log(`✅ Sunucu hazır: http://localhost:${PORT}`)));
